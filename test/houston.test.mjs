@@ -184,3 +184,29 @@ test('Houston mode: remembers the mode it replaced and can go back by itself', (
   assert.equal((await wall({minutes: 30})).status, 400, 'minutes only with the Houston view');
   assert.equal((await wall({mode: 'off'})).status, 200);
 }));
+
+test('Houston keys: .env lines are set in place, and only known keys without spaces or quotes', async () => {
+  const {setEnvKeys, checkKeys} = await import('../houston.mjs');
+  assert.equal(setEnvKeys('# keys\nMASSIVE_API_KEY=\nexport PUSH_TOKEN=old\nNWS_CONTACT=a@b.c\n', {MASSIVE_API_KEY: 'abc', PUSH_TOKEN: 'new#1'}), '# keys\nMASSIVE_API_KEY=abc\nPUSH_TOKEN=new#1\nNWS_CONTACT=a@b.c\n');
+  assert.equal(setEnvKeys('', {PUSH_TOKEN: 'x'}), 'PUSH_TOKEN=x\n');
+  assert.deepEqual(checkKeys({PUSH_TOKEN: ' tok ', MASSIVE_API_KEY: ''}), {PUSH_TOKEN: 'tok'}, 'an empty box keeps the saved key');
+  assert.throws(() => checkKeys({PUSH_TOKEN: 'two words'}), /spaces or quotes/);
+  assert.throws(() => checkKeys({PATH: '/tmp'}), /Unknown key/);
+  assert.throws(() => checkKeys({MASSIVE_API_KEY: ''}), /at least one/);
+});
+
+// Last in this file: it saves a PUSH_TOKEN for the rest of the process.
+test('Houston keys box: write-only, and a saved push token works at once', () => withServer(async base => {
+  const keys = async () => (await (await fetch(`${base}/api/houston/keys`)).json()).keys;
+  assert.deepEqual(Object.values(await keys()).map(k => k.set), [false, false, false]);
+  assert.equal((await post(`${base}/api/houston/keys`, {PUSH_TOKEN: 'saved-token-9'}, {Origin: 'http://evil.example'})).status, 403);
+  assert.equal((await post(`${base}/api/houston/keys`, {SECRET_THING: 'x'})).status, 400);
+  const r = await post(`${base}/api/houston/keys`, {PUSH_TOKEN: 'saved-token-9', NWS_CONTACT: 'me@example.com'});
+  assert.equal(r.status, 200); assert.deepEqual((await r.json()).saved, ['PUSH_TOKEN', 'NWS_CONTACT']);
+  const after = await keys();
+  assert.equal(after.PUSH_TOKEN.set, true); assert.equal(after.MASSIVE_API_KEY.set, false);
+  assert.ok(!JSON.stringify(after).includes('saved-token-9'), 'the value never comes back');
+  const body = {events: [{title: 'Clinic', start: '2026-12-04T13:00:00-06:00'}]};
+  assert.equal((await post(`${base}/api/push/calendar`, body, {'X-Push-Token': 'saved-token-9'})).status, 200);
+  assert.equal((await post(`${base}/api/push/calendar`, body, {'X-Push-Token': 'other'})).status, 401);
+}));

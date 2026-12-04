@@ -18,8 +18,8 @@ const DATA_DIR = TESTING ? os.tmpdir() : DIR;
 const PUSHED_FILE = path.join(DATA_DIR, TESTING ? `pushed-test-${process.pid}.json` : 'pushed.json');
 const CACHE_FILE = path.join(DATA_DIR, TESTING ? `houston-cache-test-${process.pid}.json` : 'houston-cache.json');
 const HOLDINGS_FILE = path.join(DATA_DIR, TESTING ? `holdings-test-${process.pid}.json` : 'holdings.json');
-const ENV_FILE = path.join(DIR, '.env');
-if (TESTING) process.on('exit', () => { try { unlinkSync(PUSHED_FILE); } catch {} });
+const ENV_FILE = TESTING ? path.join(os.tmpdir(), `env-test-${process.pid}`) : path.join(DIR, '.env');
+if (TESTING) process.on('exit', () => { for (const f of [PUSHED_FILE, ENV_FILE]) try { unlinkSync(f); } catch {} });
 const WEATHER_POINT = '29.7604,-95.3698'; // downtown Houston
 const MASSIVE = 'https://api.massive.com';
 const INDICES = ['SPY', 'QQQ', 'DIA', 'IWM'], SPARKS = ['SPY', 'IBIT'];
@@ -37,8 +37,9 @@ const num = v => (typeof v === 'number' && Number.isFinite(v)) ? v : null;
 
 // ---------- secrets (MASSIVE_API_KEY, PUSH_TOKEN, NWS_CONTACT) ----------
 // From the environment, or from .env in the sportsboard folder (KEY=value lines), which
-// is re-read when it changes so a key can be added without a restart. Never logged or sent
-// to the browser.
+// is re-read when it changes so a key can be added without a restart. The remote's Keys box
+// writes them there. Never logged or sent to the browser: the remote only learns which are set.
+export const KEY_NAMES = {MASSIVE_API_KEY: 'Massive API key (Markets)', PUSH_TOKEN: 'Calendar push token', NWS_CONTACT: 'Weather contact email'};
 let envCache = {mtime: 0, vars: {}};
 export function parseEnv(text) {
   const out = {};
@@ -53,12 +54,44 @@ export function parseEnv(text) {
 }
 async function secret(name) {
   if (process.env[name]) return process.env[name];
-  if (TESTING) return '';
   try {
     const s = await stat(ENV_FILE);
     if (s.mtimeMs !== envCache.mtime) envCache = {mtime: s.mtimeMs, vars: parseEnv(await readFile(ENV_FILE, 'utf8'))};
   } catch { envCache = {mtime: 0, vars: {}}; }
   return envCache.vars[name] || '';
+}
+
+// Sets KEY=value lines in .env text, keeping every other line (and comment) as it was.
+export function setEnvKeys(text, updates) {
+  const lines = String(text || '').split(/\r?\n/);
+  if (lines.at(-1) === '') lines.pop();
+  for (const [k, v] of Object.entries(updates)) {
+    const i = lines.findIndex(l => new RegExp(`^\\s*(?:export\\s+)?${k}\\s*=`).test(l));
+    if (i >= 0) lines[i] = `${k}=${v}`; else lines.push(`${k}=${v}`);
+  }
+  return lines.join('\n') + '\n';
+}
+export function checkKeys(body) {
+  if (!isObj(body) || !Object.keys(body).length) throw Error('Send at least one key');
+  const out = {};
+  for (const [k, v] of Object.entries(body)) {
+    if (!Object.hasOwn(KEY_NAMES, k)) throw Error(`Unknown key: ${String(k).slice(0, 40)}`);
+    if (typeof v !== 'string') throw Error(`${KEY_NAMES[k]} must be text`);
+    const val = v.trim();
+    if (!val) continue; // an empty box leaves the saved key alone
+    if (!/^[\x21-\x7e]{1,300}$/.test(val) || /["']/.test(val)) throw Error(`${KEY_NAMES[k]} has characters that can't be saved (spaces or quotes)`);
+    out[k] = val;
+  }
+  if (!Object.keys(out).length) throw Error('Paste a key into at least one box');
+  return out;
+}
+async function saveKeys(updates) {
+  let text = '';
+  try { text = await readFile(ENV_FILE, 'utf8'); } catch {}
+  const tmp = `${ENV_FILE}.tmp-${process.pid}`;
+  await writeFile(tmp, setEnvKeys(text, updates), {mode: 0o600});
+  await rename(tmp, ENV_FILE);
+  envCache = {mtime: 0, vars: {}};
 }
 
 // ---------- small helpers ----------
@@ -453,6 +486,20 @@ export async function handleHouston(req, res, url, {localWrite}) {
     return send(res, 200, {ok: true, panel: name, ...(name === 'calendar' ? {events: data.events.length} : {}), at: at / 1000}), true;
   }
   if (!p.startsWith('/api/houston')) return false;
+  if (p === '/api/houston/keys') {
+    if (req.method === 'GET') {
+      const keys = {};
+      for (const [k, label] of Object.entries(KEY_NAMES)) keys[k] = {label, set: !!(await secret(k))};
+      return send(res, 200, {keys}), true;
+    }
+    if (req.method !== 'POST') { res.setHeader('Allow', 'GET, POST'); return send(res, 405, {error: 'Method not allowed'}), true; }
+    if (!localWrite(req)) return send(res, 403, {error: 'Forbidden'}), true;
+    try {
+      const updates = checkKeys(await readBody(req, 4000));
+      await saveKeys(updates);
+      return send(res, 200, {saved: Object.keys(updates)}), true;
+    } catch (e) { return send(res, e.status || 400, {error: e.message}), true; }
+  }
   if (p === '/api/houston/key') {
     if (req.method !== 'POST') { res.setHeader('Allow', 'POST'); return send(res, 405, {error: 'Method not allowed'}), true; }
     if (!localWrite(req)) return send(res, 403, {error: 'Forbidden'}), true;

@@ -45,6 +45,7 @@ main{max-width:760px;margin:0 auto;padding:16px}
 .scene .x{width:36px;padding:0;border-left:0}
 .now{color:var(--teal);font-size:12px;text-transform:none;line-height:1.5}
 .add{display:grid;gap:6px}.add.place{grid-template-columns:1fr auto!important}
+.keys{display:grid;gap:10px;margin-top:6px}.keys label{display:grid;gap:4px;font-size:12px}.keys label small{color:var(--muted);font-size:11px}.keys label small.set{color:var(--teal)}.keys button{min-height:44px}
 .rfoot{max-width:760px;margin:0 auto;padding:10px 16px 28px;color:var(--muted);font-size:11px;text-transform:none;line-height:1.6;word-break:break-all}
 body.busy main{opacity:.6;pointer-events:none}
 [hidden]{display:none!important}

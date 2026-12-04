@@ -253,6 +253,26 @@ $('#dpad').addEventListener('click', async e => {
     if (!r.ok) throw Error((await r.json()).error);
   } catch (err) { $('#status').textContent = err.message || 'The Mini didn’t respond.'; }
 });
+// Houston view keys: write-only. The Mini only says which ones are set.
+async function loadKeys() {
+  try {
+    const {keys} = await (await fetch('/api/houston/keys', {cache: 'no-store'})).json();
+    document.querySelectorAll('[data-key-state]').forEach(el => { const set = keys[el.dataset.keyState]?.set; el.textContent = set ? '· saved ✓' : '· not set'; el.classList.toggle('set', !!set); });
+  } catch {}
+}
+$('#keys').addEventListener('submit', async e => {
+  e.preventDefault();
+  const body = Object.fromEntries([...new FormData(e.target)].filter(([, v]) => String(v).trim()));
+  if (!Object.keys(body).length) { $('#keys-status').textContent = 'Paste a key into at least one box.'; return; }
+  try {
+    const r = await fetch('/api/houston/keys', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    const d = await r.json(); if (!r.ok) throw Error(d.error);
+    e.target.reset();
+    $('#keys-status').textContent = `Saved on the Mini. The Houston view uses ${d.saved.length > 1 ? 'them' : 'it'} within a minute.`;
+    loadKeys();
+  } catch (err) { $('#keys-status').textContent = err.message || 'The Mini didn’t respond.'; }
+});
+loadKeys();
 function incr(a) { return a.split('/').map(Number).map(n => n + 1).join('/'); }
 
 const slotsCopy = () => wall.state.slots.map(s => ({...s}));
