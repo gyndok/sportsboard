@@ -114,6 +114,12 @@
       <button>Save keys</button>
     </form>
     <p class="hint" id="keys-status" role="status">Saved only on the Mini, in ~/.config/sportsboard (one file per key, readable only by your account, away from the code). They're never shown again or sent anywhere else. Leave a box empty to keep what's saved.</p>
+    <form id="trane" class="keys" autocomplete="off">
+      <label>Trane Home (AC card) <small id="trane-state"></small><input type="email" name="email" autocomplete="off" placeholder="Your Trane Home app email"></label>
+      <label>Trane Home password<input type="password" name="password" autocomplete="new-password" placeholder="Used once to sign in, never saved"></label>
+      <div class="pair"><button>Sign in to Trane Home</button><button type="button" id="trane-out" hidden>Sign out</button></div>
+    </form>
+    <p class="hint" id="trane-status" role="status">The Mini signs in once and keeps only Trane's session (in ~/.config/sportsboard), never your password. The AC card only reads the thermostat; it never changes it.</p>
     <p class="hint" id="tools-status" role="status">Reset zoom puts every game back to normal size, like ⌘0 on the Mini. Update &amp; restart does what Restart Sportsboard.command does; the TV keeps its games.</p>
   </section>
 </main>

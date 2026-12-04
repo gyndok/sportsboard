@@ -256,8 +256,10 @@ $('#dpad').addEventListener('click', async e => {
 // Houston view keys: write-only. The Mini only says which ones are set.
 async function loadKeys() {
   try {
-    const {keys} = await (await fetch('/api/houston/keys', {cache: 'no-store'})).json();
+    const {keys, trane} = await (await fetch('/api/houston/keys', {cache: 'no-store'})).json();
     document.querySelectorAll('[data-key-state]').forEach(el => { const set = keys[el.dataset.keyState]?.set; el.textContent = set ? '· saved ✓' : '· not set'; el.classList.toggle('set', !!set); });
+    $('#trane-state').textContent = trane?.set ? `· signed in ✓${trane.house ? ` (${trane.house})` : ''}` : '· not signed in';
+    $('#trane-state').classList.toggle('set', !!trane?.set); $('#trane-out').hidden = !trane?.set;
   } catch {}
 }
 $('#keys').addEventListener('submit', async e => {
@@ -272,6 +274,23 @@ $('#keys').addEventListener('submit', async e => {
     loadKeys();
   } catch (err) { $('#keys-status').textContent = err.message || 'The Mini didn’t respond.'; }
 });
+// Trane Home: the password goes to the Mini once, which signs in and keeps only the session.
+async function trane(body, done) {
+  try {
+    const r = await fetch('/api/houston/trane', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    const d = await r.json(); if (!r.ok) throw Error(d.error);
+    $('#trane-status').textContent = done(d); $('#trane').reset();
+  } catch (err) { $('#trane-status').textContent = err.message || 'The Mini didn’t respond.'; $('#trane').password.value = ''; }
+  loadKeys();
+}
+$('#trane').addEventListener('submit', e => {
+  e.preventDefault();
+  const email = e.target.email.value.trim(), password = e.target.password.value;
+  if (!email || !password) { $('#trane-status').textContent = 'Enter your Trane Home email and password.'; return; }
+  $('#trane-status').textContent = 'Signing in to Trane Home…';
+  trane({email, password}, d => `Signed in${d.house ? ` to ${d.house}` : ''}. The AC card fills in within a minute.`);
+});
+$('#trane-out').addEventListener('click', () => trane({signOut: true}, () => 'Signed out of Trane Home. The AC card says Not connected.'));
 loadKeys();
 function incr(a) { return a.split('/').map(Number).map(n => n + 1).join('/'); }
 
