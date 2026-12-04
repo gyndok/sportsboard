@@ -356,7 +356,7 @@ Each card has a dot: **green** means fresh. **Red** means that source isn't answ
 
 Four small files in the `sportsboard` folder hold your own details. They stay on the Mac and are never uploaded to GitHub.
 
-1. **`.env`**: your keys, one per line:
+1. **Your keys.** On the remote, scroll to **Houston view keys** at the bottom, paste each key into its box and tap **Save keys**. Each box then says **saved ✓**. The keys are never shown again, and a box left empty keeps what's saved. They're stored in **`.env`**, one per line, which you can also edit by hand:
    ```
    MASSIVE_API_KEY=your Massive key (for the Markets card)
    PUSH_TOKEN=the secret your assistant sends with the calendar
