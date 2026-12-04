@@ -247,3 +247,22 @@ test('Houston Tesla: Teslemetry errors become plain instructions', async () => {
   assert.match(teslemetryTrouble(401), /new one/);
   assert.equal(teslemetryTrouble(500, 'boom'), 'Teslemetry answered 500: boom');
 });
+
+test('Houston Tesla: uses the car the subscription covers, not just the first one', async () => {
+  const {teslaRead} = await import('../houston.mjs');
+  const calls = [];
+  const get = async url => {
+    calls.push(url.replace(/\?.*/, ''));
+    if (url.endsWith('/api/1/vehicles')) return {response: [{vin: 'VINOFF0000001'}, {vin: 'VINON00000002'}]};
+    if (url.includes('VINOFF0000001')) { const e = Error('api.teslemetry.com answered 402'); e.status = 402; throw e; }
+    if (url.includes('nominatim')) return {address: {suburb: 'Montrose', city: 'Houston'}};
+    return {response: {display_name: 'Navi', charge_state: {battery_level: 64, battery_range: 199}, drive_state: {latitude: 29.74, longitude: -95.39}}};
+  };
+  const t = await teslaRead('tok-a', null, get);
+  assert.deepEqual([t.name, t.battery, t.location.label], ['Navi', 64, 'Montrose, Houston']);
+  calls.length = 0;
+  await teslaRead('tok-a', t, get);
+  assert.deepEqual(calls.filter(c => c.includes('/vehicles/')), ['https://api.teslemetry.com/api/1/vehicles/VINON00000002/vehicle_data'], 'remembers the car that answered');
+  const none = async url => { if (url.endsWith('/api/1/vehicles')) return {response: [{vin: 'VINOFF0000001'}]}; const e = Error('api.teslemetry.com answered 402'); e.status = 402; throw e; };
+  await assert.rejects(teslaRead('tok-b', null, none), e => e.status === 402, 'no covered car: the 402 comes through');
+});
