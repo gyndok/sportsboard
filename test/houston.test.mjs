@@ -198,7 +198,7 @@ test('Houston keys: .env lines are set in place, and only known keys without spa
 // Last in this file: it saves a PUSH_TOKEN for the rest of the process.
 test('Houston keys box: write-only, and a saved push token works at once', () => withServer(async base => {
   const keys = async () => (await (await fetch(`${base}/api/houston/keys`)).json()).keys;
-  assert.deepEqual(Object.values(await keys()).map(k => k.set), [false, false, false]);
+  assert.ok(Object.values(await keys()).every(k => !k.set), 'nothing set yet');
   assert.equal((await post(`${base}/api/houston/keys`, {PUSH_TOKEN: 'saved-token-9'}, {Origin: 'http://evil.example'})).status, 403);
   assert.equal((await post(`${base}/api/houston/keys`, {SECRET_THING: 'x'})).status, 400);
   const r = await post(`${base}/api/houston/keys`, {PUSH_TOKEN: 'saved-token-9', NWS_CONTACT: 'me@example.com'});
@@ -210,3 +210,32 @@ test('Houston keys box: write-only, and a saved push token works at once', () =>
   assert.equal((await post(`${base}/api/push/calendar`, body, {'X-Push-Token': 'saved-token-9'})).status, 200);
   assert.equal((await post(`${base}/api/push/calendar`, body, {'X-Push-Token': 'other'})).status, 401);
 }));
+
+test('Houston keys: a token file in ~/.config/sportsboard is read, and re-read when it changes', () => withServer(async base => {
+  const {secretFileName} = await import('../houston.mjs');
+  const os = await import('node:os'), path = await import('node:path'), fs = await import('node:fs/promises');
+  assert.equal(secretFileName('PUSH_TOKEN'), 'push-token');
+  const dir = path.join(os.tmpdir(), `sportsboard-secrets-test-${process.pid}`); // where the tests keep it
+  await fs.mkdir(dir, {recursive: true});
+  await fs.writeFile(path.join(dir, 'push-token'), 'file-token-7\n', {mode: 0o600});
+  const body = {events: [{title: 'Clinic', start: '2026-12-04T13:00:00-06:00'}]};
+  assert.equal((await post(`${base}/api/push/calendar`, body, {'X-Push-Token': 'file-token-7'})).status, 200, 'trailing newline trimmed');
+  assert.equal((await post(`${base}/api/push/calendar`, body, {'X-Push-Token': 'saved-token-9'})).status, 401, 'the old token stops working');
+}));
+
+test('Houston Tesla: Teslemetry vehicle data for the card', async () => {
+  const {teslaBoard, placeLabel} = await import('../houston.mjs');
+  const t = teslaBoard({display_name: 'Blackbird', state: 'online',
+    charge_state: {battery_level: 78, battery_range: 241.6, charging_state: 'Charging', charge_limit_soc: 80, time_to_full_charge: 0.25, charger_power: 11, timestamp: Date.parse('2026-12-04T22:00:00Z')},
+    drive_state: {latitude: 29.75, longitude: -95.41, shift_state: null, speed: null},
+    vehicle_state: {locked: true, sentry_mode: false, odometer: 1234.6, car_version: '2026.44.1 abc123'},
+    climate_state: {inside_temp: 21, outside_temp: 28.5, is_climate_on: false}});
+  assert.deepEqual(t, {name: 'Blackbird', state: 'online', battery: 78, range: 242, charging: 'Charging', limit: 80, minutes_to_full: 15, charger_kw: 11, locked: true, sentry: false,
+    inside_f: 70, outside_f: 83, climate_on: false, odometer: 1235, software: '2026.44.1', driving: false, speed: null, location: {lat: 29.75, lon: -95.41, label: null}, as_of: '2026-12-04T22:00:00.000Z'});
+  const bare = teslaBoard({charge_state: {usable_battery_level: 50}, drive_state: {shift_state: 'D', speed: 40}}, Date.parse('2026-12-04T22:00:00Z'));
+  assert.deepEqual([bare.battery, bare.driving, bare.speed, bare.location, bare.name], [50, true, 40, null, 'Tesla Model 3']);
+  assert.throws(() => teslaBoard(null), /no vehicle data/);
+  assert.equal(placeLabel({neighbourhood: 'River Oaks', city: 'Houston'}), 'River Oaks, Houston');
+  assert.equal(placeLabel({road: 'Main Street', town: 'Bellaire'}), 'Main Street, Bellaire');
+  assert.equal(placeLabel({}), null);
+});

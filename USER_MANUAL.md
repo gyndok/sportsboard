@@ -348,7 +348,8 @@ A glance board for the TV: a big clock and, on frosted-glass cards over a photo 
 | **Houston Sports** | Texans, Rockets, Astros, Dynamo, Dash and Gamblers: who's playing today, then each team's next game, or its last result in the off-season. During a game, a big live score and a glowing pill at the top. | Every 20 seconds during a game, otherwise every minute |
 | **Today · Google Calendar** | Today's events (past ones dimmed) and tomorrow's first. Your assistant sends these every 30 minutes, 6 AM to 10 PM. | When it's sent |
 | **GK Daily** | The newest episode and the latest Special Edition. | Every 15 minutes |
-| **Tesla Model 3**, **Home** | Placeholders until they're connected. | |
+| **Tesla Model 3** | Charge, range, whether it's charging (and when it'll be full), and where it's parked or that it's driving, from Teslemetry. OK adds the doors, Sentry, inside and outside temperature and the odometer. Reading it never wakes the car. | Every 3 minutes, every minute while charging or driving |
+| **Home** | A placeholder until it's connected. | |
 
 Each card has a dot: **green** means fresh. **Red** means that source isn't answering right now; the card keeps showing the last thing it got and catches up when the source is back.
 
@@ -356,13 +357,11 @@ Each card has a dot: **green** means fresh. **Red** means that source isn't answ
 
 Four small files in the `sportsboard` folder hold your own details. They stay on the Mac and are never uploaded to GitHub.
 
-1. **Your keys.** On the remote, scroll to **Houston view keys** at the bottom, paste each key into its box and tap **Save keys**. Each box then says **saved ✓**. The keys are never shown again, and a box left empty keeps what's saved. They're stored in **`.env`**, one per line, which you can also edit by hand:
-   ```
-   MASSIVE_API_KEY=your Massive key (for the Markets card)
-   PUSH_TOKEN=the secret your assistant sends with the calendar
-   NWS_CONTACT=your email (the Weather Service asks apps for a contact)
-   ```
-   Sportsboard picks up changes within a minute; no restart needed. Without a Massive key, the Markets card says it isn't connected.
+1. **Your keys.** On the remote, scroll to **Houston view keys** at the bottom, paste each key into its box and tap **Save keys**. Each box then says **saved ✓**. The keys are never shown again, and a box left empty keeps what's saved. Each is stored as a file of its own in **`~/.config/sportsboard`** in your home folder, readable only by your account and away from the code: `massive-api-key`, `push-token`, `teslemetry-token` and `nws-contact`. You can also put a key there yourself (just the key, nothing else in the file), or in `.env` in the sportsboard folder as `NAME=value` lines. Sportsboard picks up changes within a minute; no restart needed. Without a Massive key, the Markets card says it isn't connected.
+   - **Massive API key:** for the Markets card.
+   - **Calendar push token:** the secret your assistant sends with the calendar.
+   - **Teslemetry token:** for the Tesla card. Sign in at [teslemetry.com](https://teslemetry.com) with your Tesla account (7-day free trial, then a yearly subscription per car). In its console, under **Applications and API › Access tokens**, tap **Add token**, untick **Full access**, tick **Vehicle data** (Location comes with it), leave every **Vehicle commands** box unticked, create it and copy it right away.
+   - **Weather contact email:** the Weather Service asks apps for a contact.
 2. **`holdings.json`**: the tickers for the Markets card, for example `{"as_of": "Nov 12 export", "symbols": ["IBIT", "AAPL", "NVDA"]}`.
 3. **Calendar:** your assistant sends today's events to `http://<this Mac's Tailscale address>:8788/api/push/calendar`, with the `X-Push-Token` header set to the same `PUSH_TOKEN`. Anything without the right token is turned away. Sportsboard saves the latest events in `pushed.json`.
 4. `houston-cache.json` is written by Sportsboard itself: the last good data of each card, so the board isn't blank after a restart.

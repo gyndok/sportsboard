@@ -2,8 +2,8 @@
 // calendar, GK Daily, Tesla, home) ported from the Tower's tv-dashboard. Its page is
 // public/houston.html; this module fetches each panel's data on its own, with its own
 // cache, so one broken source shows a red dot and its last good data, never a blank card.
-import {readFile, writeFile, rename, stat} from 'node:fs/promises';
-import {unlinkSync} from 'node:fs';
+import {readFile, writeFile, rename, stat, mkdir} from 'node:fs/promises';
+import {unlinkSync, rmSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import crypto from 'node:crypto';
 import path from 'node:path';
@@ -19,7 +19,10 @@ const PUSHED_FILE = path.join(DATA_DIR, TESTING ? `pushed-test-${process.pid}.js
 const CACHE_FILE = path.join(DATA_DIR, TESTING ? `houston-cache-test-${process.pid}.json` : 'houston-cache.json');
 const HOLDINGS_FILE = path.join(DATA_DIR, TESTING ? `holdings-test-${process.pid}.json` : 'holdings.json');
 const ENV_FILE = TESTING ? path.join(os.tmpdir(), `env-test-${process.pid}`) : path.join(DIR, '.env');
-if (TESTING) process.on('exit', () => { for (const f of [PUSHED_FILE, ENV_FILE]) try { unlinkSync(f); } catch {} });
+// One file per key, outside the code folder: ~/.config/sportsboard/push-token holds PUSH_TOKEN, etc.
+const SECRETS_DIR = TESTING ? path.join(os.tmpdir(), `sportsboard-secrets-test-${process.pid}`) : (process.env.SPORTSBOARD_SECRETS_DIR || path.join(os.homedir(), '.config', 'sportsboard'));
+export const secretFileName = name => name.toLowerCase().replaceAll('_', '-');
+if (TESTING) process.on('exit', () => { for (const f of [PUSHED_FILE, ENV_FILE]) try { unlinkSync(f); } catch {} try { rmSync(SECRETS_DIR, {recursive: true, force: true}); } catch {} });
 const WEATHER_POINT = '29.7604,-95.3698'; // downtown Houston
 const MASSIVE = 'https://api.massive.com';
 const INDICES = ['SPY', 'QQQ', 'DIA', 'IWM'], SPARKS = ['SPY', 'IBIT'];
@@ -35,11 +38,14 @@ export const HOUSTON_TEAMS = [
 const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const num = v => (typeof v === 'number' && Number.isFinite(v)) ? v : null;
 
-// ---------- secrets (MASSIVE_API_KEY, PUSH_TOKEN, NWS_CONTACT) ----------
-// From the environment, or from .env in the sportsboard folder (KEY=value lines), which
-// is re-read when it changes so a key can be added without a restart. The remote's Keys box
-// writes them there. Never logged or sent to the browser: the remote only learns which are set.
-export const KEY_NAMES = {MASSIVE_API_KEY: 'Massive API key (Markets)', PUSH_TOKEN: 'Calendar push token', NWS_CONTACT: 'Weather contact email'};
+// ---------- secrets (MASSIVE_API_KEY, PUSH_TOKEN, NWS_CONTACT, TESLEMETRY_TOKEN) ----------
+// Looked up in this order: the environment; a file of its own in ~/.config/sportsboard
+// (push-token for PUSH_TOKEN, massive-api-key, ...: readable only by this account, outside
+// the code folder); then .env in the sportsboard folder (KEY=value lines). Files are re-read
+// when they change, so a key works without a restart. The remote's Keys box writes the
+// ~/.config/sportsboard files. Never logged or sent to the browser: the remote only learns
+// which keys are set.
+export const KEY_NAMES = {MASSIVE_API_KEY: 'Massive API key (Markets)', PUSH_TOKEN: 'Calendar push token', NWS_CONTACT: 'Weather contact email', TESLEMETRY_TOKEN: 'Teslemetry token (Tesla)'};
 let envCache = {mtime: 0, vars: {}};
 export function parseEnv(text) {
   const out = {};
@@ -52,8 +58,21 @@ export function parseEnv(text) {
   }
   return out;
 }
+const secretFiles = new Map(); // name -> {mtime, value}
+async function secretFile(name) {
+  const file = path.join(SECRETS_DIR, secretFileName(name));
+  try {
+    const s = await stat(file), old = secretFiles.get(name);
+    if (old && old.mtime === s.mtimeMs) return old.value;
+    const value = (await readFile(file, 'utf8')).trim();
+    secretFiles.set(name, {mtime: s.mtimeMs, value});
+    return value;
+  } catch { secretFiles.delete(name); return ''; }
+}
 async function secret(name) {
   if (process.env[name]) return process.env[name];
+  const fromFile = await secretFile(name);
+  if (fromFile) return fromFile;
   try {
     const s = await stat(ENV_FILE);
     if (s.mtimeMs !== envCache.mtime) envCache = {mtime: s.mtimeMs, vars: parseEnv(await readFile(ENV_FILE, 'utf8'))};
@@ -86,12 +105,13 @@ export function checkKeys(body) {
   return out;
 }
 async function saveKeys(updates) {
-  let text = '';
-  try { text = await readFile(ENV_FILE, 'utf8'); } catch {}
-  const tmp = `${ENV_FILE}.tmp-${process.pid}`;
-  await writeFile(tmp, setEnvKeys(text, updates), {mode: 0o600});
-  await rename(tmp, ENV_FILE);
-  envCache = {mtime: 0, vars: {}};
+  await mkdir(SECRETS_DIR, {recursive: true, mode: 0o700});
+  for (const [k, v] of Object.entries(updates)) {
+    const file = path.join(SECRETS_DIR, secretFileName(k)), tmp = `${file}.tmp-${process.pid}`;
+    await writeFile(tmp, `${v}\n`, {mode: 0o600});
+    await rename(tmp, file);
+    secretFiles.delete(k);
+  }
 }
 
 // ---------- small helpers ----------
@@ -382,6 +402,66 @@ async function gkdaily() {
   return gkEpisodes(await r.text());
 }
 
+// ---------- Tesla: Teslemetry (the Tesla Fleet API, through teslemetry.com) ----------
+// With TESLEMETRY_TOKEN set, the card reads the first car on the account: Teslemetry serves
+// its cached vehicle_data, which never wakes the car. Every 3 minutes, every minute while it
+// charges or drives. Where it's parked comes from OpenStreetMap's reverse geocoder, asked
+// only when the car has moved. Without a token, the card shows pushed data, if any.
+const TESLEMETRY = 'https://api.teslemetry.com';
+export function teslaBoard(r, now = Date.now()) {
+  if (!isObj(r)) throw Error('Teslemetry sent no vehicle data');
+  const cs = r.charge_state || {}, ds = r.drive_state || {}, vs = r.vehicle_state || {}, cl = r.climate_state || {};
+  const c2f = c => num(c) == null ? null : Math.round(c * 9 / 5 + 32);
+  const lat = num(ds.latitude), lon = num(ds.longitude);
+  const hours = num(cs.time_to_full_charge);
+  const ts = [cs.timestamp, ds.timestamp, vs.timestamp, r.vehicle_state?.timestamp].map(num).filter(Boolean).sort((a, b) => b - a)[0];
+  return {
+    name: r.display_name || vs.vehicle_name || 'Tesla Model 3', state: typeof r.state === 'string' ? r.state : null,
+    battery: num(cs.battery_level) ?? num(cs.usable_battery_level), range: num(cs.battery_range) != null ? Math.round(cs.battery_range) : null,
+    charging: typeof cs.charging_state === 'string' ? cs.charging_state : null, limit: num(cs.charge_limit_soc),
+    minutes_to_full: num(cs.minutes_to_full_charge) ?? (hours != null ? Math.round(hours * 60) : null), charger_kw: num(cs.charger_power),
+    locked: typeof vs.locked === 'boolean' ? vs.locked : null, sentry: typeof vs.sentry_mode === 'boolean' ? vs.sentry_mode : null,
+    inside_f: c2f(cl.inside_temp), outside_f: c2f(cl.outside_temp), climate_on: cl.is_climate_on === true,
+    odometer: num(vs.odometer) != null ? Math.round(vs.odometer) : null, software: typeof vs.car_version === 'string' ? vs.car_version.split(' ')[0] : null,
+    driving: ['D', 'R', 'N'].includes(ds.shift_state), speed: num(ds.speed),
+    location: lat != null && lon != null ? {lat, lon, label: null} : null,
+    as_of: new Date(ts || now).toISOString()
+  };
+}
+export function placeLabel(a) {
+  if (!isObj(a)) return null;
+  const parts = [a.neighbourhood || a.suburb || a.quarter || a.hamlet || a.road, a.city || a.town || a.village].filter(Boolean);
+  return [...new Set(parts)].join(', ') || null;
+}
+let teslaCar = null; const places = new Map();
+async function placeName(lat, lon) {
+  const key = `${lat.toFixed(3)},${lon.toFixed(3)}`; // about 100 m
+  if (places.has(key)) return places.get(key);
+  const contact = await secret('NWS_CONTACT');
+  try {
+    const r = await getJson(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=16&lat=${lat}&lon=${lon}`, {headers: {'User-Agent': `Sportsboard (https://github.com/gyndok/sportsboard${contact ? `; ${contact}` : ''})`}});
+    const label = placeLabel(r.address);
+    places.set(key, label); if (places.size > 50) places.delete(places.keys().next().value);
+    return label;
+  } catch { return null; }
+}
+async function tesla(prev) {
+  const token = await secret('TESLEMETRY_TOKEN');
+  if (!token) throw Error('No Teslemetry token');
+  const headers = {Authorization: `Bearer ${token}`};
+  if (!teslaCar || teslaCar.token !== token) {
+    const v = (await getJson(`${TESLEMETRY}/api/1/vehicles`, {headers})).response?.[0];
+    if (!v?.vin) throw Error('No car on this Teslemetry account');
+    teslaCar = {token, vin: v.vin};
+  }
+  let raw;
+  try { raw = await getJson(`${TESLEMETRY}/api/1/vehicles/${encodeURIComponent(teslaCar.vin)}/vehicle_data?endpoints=${encodeURIComponent('charge_state;climate_state;drive_state;location_data;vehicle_state')}`, {headers}); }
+  catch (e) { if (/ 408$/.test(e.message) && prev) return {...prev, state: 'asleep'}; throw e; } // asleep: keep what we had
+  const t = teslaBoard(raw.response);
+  if (t.location) t.location.label = await placeName(t.location.lat, t.location.lon);
+  return t;
+}
+
 // ---------- pushed panels: calendar (from Geffrey's assistant), Tesla and home ----------
 // POST /api/push/<panel> with the X-Push-Token header matching PUSH_TOKEN. The calendar
 // payload keeps the Tower's shape: {"events": [{"title", "start", "end", "location"}], "tz", "updated"}.
@@ -441,8 +521,10 @@ defPanel('weather', 10 * 60e3, weather);
 defPanel('market', 60e3, market);
 defPanel('sports', d => d?.live ? 15e3 : 60e3, sports);
 defPanel('gkdaily', 15 * 60e3, gkdaily);
+defPanel('tesla', d => d?.charging === 'Charging' || d?.driving ? 60e3 : 180e3, tesla);
 async function panelView(name) {
   await cacheLoaded;
+  if (name === 'tesla' && !TESTING && await secret('TESLEMETRY_TOKEN')) return getPanel('tesla');
   if (PUSHABLE[name]) return pushedPanel(name);
   if (TESTING) return {ok: false, data: null, at: null, error: 'No network under tests'};
   return getPanel(name);

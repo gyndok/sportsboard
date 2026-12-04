@@ -109,10 +109,11 @@
     <form id="keys" class="keys" autocomplete="off">
       <label>Massive API key <small data-key-state="MASSIVE_API_KEY"></small><input type="password" name="MASSIVE_API_KEY" placeholder="Paste the key for the Markets card"></label>
       <label>Calendar push token <small data-key-state="PUSH_TOKEN"></small><input type="password" name="PUSH_TOKEN" placeholder="Paste the token your assistant sends"></label>
+      <label>Teslemetry token (Tesla) <small data-key-state="TESLEMETRY_TOKEN"></small><input type="password" name="TESLEMETRY_TOKEN" placeholder="Paste the token from teslemetry.com"></label>
       <label>Weather contact email <small data-key-state="NWS_CONTACT"></small><input type="email" name="NWS_CONTACT" placeholder="you@example.com"></label>
       <button>Save keys</button>
     </form>
-    <p class="hint" id="keys-status" role="status">Saved only on the Mini, in .env in the sportsboard folder. They're never shown again or sent anywhere else. Leave a box empty to keep what's saved.</p>
+    <p class="hint" id="keys-status" role="status">Saved only on the Mini, in ~/.config/sportsboard (one file per key, readable only by your account, away from the code). They're never shown again or sent anywhere else. Leave a box empty to keep what's saved.</p>
     <p class="hint" id="tools-status" role="status">Reset zoom puts every game back to normal size, like ⌘0 on the Mini. Update &amp; restart does what Restart Sportsboard.command does; the TV keeps its games.</p>
   </section>
 </main>

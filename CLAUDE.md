@@ -51,7 +51,7 @@ Don't use `macos/build.sh` (the old standalone Mac app) to install. It predates 
 
 ## Their settings
 
-`wall-config.json` (channels, scenes, Calm rotation, odds chart, city) and `wall-state.json` (what's on the TV) live in the folder, each with a `.last-good` backup. The Houston view adds `.env` (`MASSIVE_API_KEY`, `PUSH_TOKEN`, `NWS_CONTACT`), `holdings.json` (market tickers), `pushed.json` (pushed calendar, Tesla and home data) and `houston-cache.json`. All of these are gitignored: never commit them, and never print the keys. Prefer changing settings through the remote's API (`/api/wall*` in `wall.mjs`) over editing the files, since the running server rewrites them.
+`wall-config.json` (channels, scenes, Calm rotation, odds chart, city) and `wall-state.json` (what's on the TV) live in the folder, each with a `.last-good` backup. The Houston view adds `holdings.json` (market tickers), `pushed.json` (pushed calendar, Tesla and home data) and `houston-cache.json`, all gitignored: never commit them. Its keys (`MASSIVE_API_KEY`, `PUSH_TOKEN`, `TESLEMETRY_TOKEN`, `NWS_CONTACT`) live outside the folder, one file per key in `~/.config/sportsboard` (`push-token`, …), set from the remote's Houston view keys box; `.env` in the folder still works as a fallback. Never print or commit a key. Prefer changing settings through the remote's API (`/api/wall*` in `wall.mjs`) over editing the files, since the running server rewrites them.
 
 ## Working on the code
 
