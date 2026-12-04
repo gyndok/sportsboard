@@ -349,7 +349,7 @@ A glance board for the TV: a big clock and, on frosted-glass cards over a photo 
 | **Today · Google Calendar** | Today's events (past ones dimmed) and tomorrow's first. Your assistant sends these every 30 minutes, 6 AM to 10 PM. | When it's sent |
 | **GK Daily** | The newest episode and the latest Special Edition. | Every 15 minutes |
 | **Tesla Model 3** | Charge, range, whether it's charging (and when it'll be full), and where it's parked or that it's driving, from Teslemetry. OK adds the doors, Sentry, inside and outside temperature and the odometer. Reading it never wakes the car. | Every 3 minutes, every minute while charging or driving |
-| **Home** | A placeholder until it's connected. | |
+| **AC · Trane Home** | What the thermostat reads, what it's doing (cooling, heating, idle) and what it's set to, plus the mode, indoor humidity, outside temperature and fan, from your Trane Home account. With two systems (say, upstairs and downstairs), one line each. OK adds the schedule or hold and, on a zoned system, each zone. It only reads the thermostat; it never changes it. | Every 2 minutes, every minute while it heats or cools |
 
 Each card has a dot: **green** means fresh. **Red** means that source isn't answering right now; the card keeps showing the last thing it got and catches up when the source is back.
 
@@ -362,6 +362,7 @@ Four small files in the `sportsboard` folder hold your own details. They stay on
    - **Calendar push token:** the secret your assistant sends with the calendar.
    - **Teslemetry token:** for the Tesla card. Sign in at [teslemetry.com](https://teslemetry.com) with your Tesla account (7-day free trial, then a yearly subscription per car). In its console, under **Applications and API › Access tokens**, tap **Add token**, untick **Full access**, tick **Vehicle data** (Location comes with it), leave every **Vehicle commands** box unticked, create it and copy it right away.
    - **Weather contact email:** the Weather Service asks apps for a contact.
+   - **Trane Home (AC card):** below the keys, enter the email and password you use in the Trane Home app and tap **Sign in to Trane Home**. It then says **signed in ✓** with your home's name. Trane has no API for home thermostats, so Sportsboard signs in the way the app does (as Home Assistant's Nexia integration does) and keeps only the session that sign-in returns, in `~/.config/sportsboard/trane-session`. Your password is never saved. If Trane ever signs it out, the card says so: sign in again. **Sign out** forgets the session. Do this from the remote's Tailscale address (`http://mini-home:8788/remote`), which is encrypted, rather than over Wi-Fi.
 2. **`holdings.json`**: the tickers for the Markets card, for example `{"as_of": "Nov 12 export", "symbols": ["IBIT", "AAPL", "NVDA"]}`.
 3. **Calendar:** your assistant sends today's events to `http://<this Mac's Tailscale address>:8788/api/push/calendar`, with the `X-Push-Token` header set to the same `PUSH_TOKEN`. Anything without the right token is turned away. Sportsboard saves the latest events in `pushed.json`.
 4. `houston-cache.json` is written by Sportsboard itself: the last good data of each card, so the board isn't blank after a restart.

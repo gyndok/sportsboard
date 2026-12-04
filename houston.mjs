@@ -1,8 +1,8 @@
 // The Houston view: a full-screen dashboard (clock, weather, markets, Houston sports,
-// calendar, GK Daily, Tesla, home) ported from the Tower's tv-dashboard. Its page is
+// calendar, GK Daily, Tesla, AC) ported from the Tower's tv-dashboard. Its page is
 // public/houston.html; this module fetches each panel's data on its own, with its own
 // cache, so one broken source shows a red dot and its last good data, never a blank card.
-import {readFile, writeFile, rename, stat, mkdir} from 'node:fs/promises';
+import {readFile, writeFile, rename, stat, mkdir, rm} from 'node:fs/promises';
 import {unlinkSync, rmSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import crypto from 'node:crypto';
@@ -13,7 +13,7 @@ const TESTING = !!process.env.NODE_TEST_CONTEXT;
 const TZ = 'America/Chicago';
 const DIR = fileURLToPath(new URL('.', import.meta.url));
 const DATA_DIR = TESTING ? os.tmpdir() : DIR;
-// Personal files, all gitignored: the pushed calendar/Tesla/home data, the market card's
+// Personal files, all gitignored: the pushed calendar/Tesla data, the market card's
 // ticker list, the last good data of each panel, and the keys in .env.
 const PUSHED_FILE = path.join(DATA_DIR, TESTING ? `pushed-test-${process.pid}.json` : 'pushed.json');
 const CACHE_FILE = path.join(DATA_DIR, TESTING ? `houston-cache-test-${process.pid}.json` : 'houston-cache.json');
@@ -500,7 +500,112 @@ export async function teslaRead(token, prev, get = getJson) {
   return t;
 }
 
-// ---------- pushed panels: calendar (from Geffrey's assistant), Tesla and home ----------
+// ---------- AC: Trane Home (formerly Nexia) ----------
+// Trane offers no API for home thermostats, so this signs in the way the Trane Home app does,
+// as Home Assistant's Nexia integration does. The remote sends the email and password once;
+// only the session that sign-in returns (a mobile id and API key) is kept, in
+// ~/.config/sportsboard/trane-session (readable only by this account). The password is never
+// saved or logged. Read-only: nothing here changes the thermostat. Every 2 minutes, every
+// minute while it heats or cools.
+const TRANE = 'https://www.tranehome.com', TRANE_APP = '6.0.0';
+const TRANE_FILE = path.join(SECRETS_DIR, 'trane-session');
+const SIGNED_OUT = [301, 302, 303, 401, 403];
+async function traneRequest(url, {method = 'GET', body, session, timeout = 15000} = {}) {
+  if (TESTING) throw Error('No network under tests');
+  const r = await fetch(url, {method, redirect: 'manual', signal: AbortSignal.timeout(timeout), body: body ? JSON.stringify(body) : undefined,
+    headers: {Accept: 'application/json', ...(body ? {'Content-Type': 'application/json'} : {}), 'X-AppVersion': TRANE_APP, 'X-AssociatedBrand': 'trane',
+      ...(session ? {'X-MobileId': String(session.mobile_id), 'X-ApiKey': String(session.api_key)} : {})}});
+  let j = null;
+  try { j = await r.json(); } catch {}
+  if (r.status >= 300 || j?.success === false) {
+    const why = typeof j?.error === 'string' ? j.error : j?.error?.message;
+    const e = Error(clean(why, 160) || `Trane Home answered ${r.status}`); e.status = r.status;
+    throw e;
+  }
+  return j;
+}
+export async function traneSignIn(email, password, req = traneRequest) {
+  const device_uuid = crypto.randomUUID();
+  const r = await req(`${TRANE}/mobile/accounts/sign_in`, {method: 'POST', body: {login: email, password, children: [], childSchemas: [], commitModel: null, nextHref: null,
+    device_uuid, device_name: 'Sportsboard', app_version: TRANE_APP, is_commercial: false}});
+  const session = {mobile_id: r?.result?.mobile_id, api_key: r?.result?.api_key, device_uuid};
+  if (!session.mobile_id || !session.api_key) throw Error('Trane Home didn\'t sign in');
+  const s = await req(`${TRANE}/mobile/session`, {method: 'POST', body: {app_version: TRANE_APP, device_uuid}, session});
+  const kids = s?.result?._links?.child || [];
+  const house = (kids.find(c => /\/houses\/[^/]+$/.test(c?.href || '')) || kids[0])?.data;
+  if (house?.id == null) throw Error('No home on this Trane Home account');
+  return {...session, house_id: house.id, house: clean(house.name, 80)};
+}
+// The house's thermostats, in the shape the card uses (temperatures as the thermostat shows them).
+const numish = v => num(typeof v === 'string' && v.trim() ? Number(v) : v);
+const findBy = (list, k, v) => (Array.isArray(list) ? list : []).find(x => isObj(x) && x[k] === v);
+const MODES = {AUTO: 'Auto', COOL: 'Cool', HEAT: 'Heat', OFF: 'Off'};
+const modeWord = m => m == null || m === '' ? null : MODES[String(m).toUpperCase()] || clean(m, 20);
+const holdWord = h => ({permanent_hold: 'Hold', run_schedule: 'Schedule'})[h] || null;
+export function traneStatus(s) {
+  const t = String(s || '').trim();
+  if (!t || /^system idle$/i.test(t)) return 'Idle';
+  if (/^not connected$/i.test(t)) return 'Offline';
+  if (/^system off$/i.test(t)) return 'Off';
+  if (/^waiting/i.test(t)) return 'Waiting';
+  return clean(t[0].toUpperCase() + t.slice(1).toLowerCase(), 40);
+}
+export function traneBoard(j, now = Date.now()) {
+  const res = j?.result;
+  if (!isObj(res)) throw Error('Trane Home sent no home data');
+  const kids = res._links?.child || [];
+  const dev = (kids.find(c => /\/devices/.test(c?.href || '')) || kids[0])?.data;
+  const items = Array.isArray(dev?.items) ? dev.items : Array.isArray(dev) ? dev : [];
+  const thermostats = items.filter(t => isObj(t) && (Array.isArray(t.zones) || /thermostat/i.test(t.type || ''))).map(t => {
+    const feat = n => findBy(t.features, 'name', n) || {}, set = n => findBy(t.settings, 'type', n);
+    const raw = t.system_status || t.operating_state || feat('thermostat').status;
+    const zones = (t.zones || []).filter(isObj).map(z => {
+      const zs = n => findBy(z.settings, 'type', n), zf = n => findBy(z.features, 'name', n);
+      return {name: z.name === 'NativeZone' ? clean(t.name, 60) : clean(z.name, 60), temp: numish(z.temperature) ?? numish(zf('thermostat')?.temperature),
+        heat: numish(z.setpoints?.heat ?? z.heating_setpoint), cool: numish(z.setpoints?.cool ?? z.cooling_setpoint),
+        mode: modeWord(zs('zone_mode')?.current_value ?? zf('thermostat_mode')?.value ?? z.current_zone_mode), status: clean(z.zone_status, 40),
+        hold: holdWord(zs('run_mode')?.current_value ?? zf('thermostat_run_mode')?.value)};
+    });
+    const fan = set('fan_mode'), fanVal = fan ? (fan.options || []).find(o => o?.value === fan.current_value)?.label ?? fan.current_value : feat('thermostat_fan_mode').value;
+    const status = traneStatus(raw);
+    return {name: clean(t.name, 60) || 'Thermostat', online: t.connected !== false && status !== 'Offline', status,
+      mode: modeWord(set('system_mode')?.current_value ?? feat('thermostat_mode').value ?? zones[0]?.mode),
+      temp: numish(feat('thermostat').temperature) ?? zones[0]?.temp ?? null, heat: zones[0]?.heat ?? numish(feat('thermostat').setpoint_heat), cool: zones[0]?.cool ?? numish(feat('thermostat').setpoint_cool),
+      fan: fanVal ? clean(String(fanVal)[0].toUpperCase() + String(fanVal).slice(1), 30) : null, humidity: numish(t.indoor_humidity),
+      outdoor: t.has_outdoor_temperature === false ? null : numish(t.outdoor_temperature),
+      scale: String(set('scale')?.current_value || feat('thermostat').scale || 'f').toUpperCase() === 'C' ? 'C' : 'F',
+      hold: zones[0]?.hold ?? holdWord(set('run_mode')?.current_value ?? feat('thermostat_run_mode').value), zones: zones.length > 1 ? zones : [],
+      updated: typeof t.last_updated_at === 'string' && Number.isFinite(Date.parse(t.last_updated_at)) ? new Date(t.last_updated_at).toISOString() : null};
+  });
+  if (!thermostats.length) throw Error('No thermostat on this Trane Home account');
+  return {house: clean(res.name, 80), thermostats, as_of: new Date(now).toISOString()};
+}
+export function traneTrouble(e) {
+  if (SIGNED_OUT.includes(e?.status)) return 'Trane Home signed Sportsboard out. Sign in again under Houston view keys on the remote.';
+  if (e?.status === 404) return 'Trane Home doesn\'t know this home any more. Sign in again on the remote.';
+  if (e?.status === 429) return 'Trane Home says to slow down; trying again shortly.';
+  return String(e?.message || e);
+}
+async function traneSession() {
+  const s = await readJsonFile(TRANE_FILE);
+  return isObj(s) && s.mobile_id && s.api_key && s.house_id != null ? s : null;
+}
+async function saveTrane(s) {
+  await mkdir(SECRETS_DIR, {recursive: true, mode: 0o700});
+  const tmp = `${TRANE_FILE}.tmp-${process.pid}`;
+  await writeFile(tmp, JSON.stringify(s), {mode: 0o600});
+  await rename(tmp, TRANE_FILE);
+}
+let traneOut = null; // the API key Trane signed out: not asked again until a new sign-in
+async function ac() {
+  const s = await traneSession();
+  if (!s) throw Error('Not signed in to Trane Home');
+  if (traneOut === s.api_key) throw Error(traneTrouble({status: 401}));
+  try { return traneBoard(await traneRequest(`${TRANE}/mobile/houses/${encodeURIComponent(s.house_id)}`, {session: s})); }
+  catch (e) { if (SIGNED_OUT.includes(e.status)) traneOut = s.api_key; throw Error(traneTrouble(e)); }
+}
+
+// ---------- pushed panels: calendar (from Geffrey's assistant) and Tesla ----------
 // POST /api/push/<panel> with the X-Push-Token header matching PUSH_TOKEN. The calendar
 // payload keeps the Tower's shape: {"events": [{"title", "start", "end", "location"}], "tz", "updated"}.
 const clean = (s, max) => String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
@@ -520,13 +625,13 @@ export function validateCalendar(b) {
   }).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
   return {events, tz: typeof b.tz === 'string' && /^[A-Za-z_]+(\/[A-Za-z0-9_+\-]+){0,2}$/.test(b.tz) ? b.tz : TZ, updated: typeof b.updated === 'string' && Number.isFinite(Date.parse(b.updated)) ? b.updated.slice(0, 40) : new Date().toISOString()};
 }
-// Tesla and home cards: any flat-ish JSON object, until they're wired up.
+// The Tesla card without a Teslemetry token: any flat-ish JSON object.
 function validateLoose(b) {
   if (!isObj(b)) throw Error('Send a JSON object');
   if (JSON.stringify(b).length > 8000) throw Error('Too large');
   return b;
 }
-const PUSHABLE = {calendar: validateCalendar, tesla: validateLoose, home: validateLoose};
+const PUSHABLE = {calendar: validateCalendar, tesla: validateLoose};
 let pushed = null, pushLock = Promise.resolve();
 async function pushedData() { if (!pushed) pushed = (await readJsonFile(PUSHED_FILE)) || {}; return pushed; }
 async function pushedPanel(name) {
@@ -554,15 +659,17 @@ export function pushKey(key) {
 }
 
 // ---------- HTTP ----------
-const PANEL_NAMES = ['weather', 'market', 'sports', 'gkdaily', 'calendar', 'tesla', 'home'];
+const PANEL_NAMES = ['weather', 'market', 'sports', 'gkdaily', 'calendar', 'tesla', 'ac'];
 defPanel('weather', 10 * 60e3, weather);
 defPanel('market', 60e3, market);
 defPanel('sports', d => d?.live ? 15e3 : 60e3, sports);
 defPanel('gkdaily', 15 * 60e3, gkdaily);
 defPanel('tesla', d => d?.charging === 'Charging' || d?.driving ? 60e3 : 180e3, tesla);
+defPanel('ac', d => d?.thermostats?.some(t => /cool|heat/i.test(t.status)) ? 60e3 : 120e3, ac);
 async function panelView(name) {
   await cacheLoaded;
   if (name === 'tesla' && !TESTING && await secret('TESLEMETRY_TOKEN')) return getPanel('tesla');
+  if (name === 'ac') return !TESTING && await traneSession() ? getPanel('ac') : {ok: true, data: null, at: null}; // not signed in: the card says how
   if (PUSHABLE[name]) return pushedPanel(name);
   if (TESTING) return {ok: false, data: null, at: null, error: 'No network under tests'};
   return getPanel(name);
@@ -631,7 +738,8 @@ export async function handleHouston(req, res, url, {localWrite}) {
     if (req.method === 'GET') {
       const keys = {};
       for (const [k, label] of Object.entries(KEY_NAMES)) keys[k] = {label, set: !!(await secret(k))};
-      return send(res, 200, {keys}), true;
+      const t = await traneSession();
+      return send(res, 200, {keys, trane: {set: !!t, house: t?.house || null}}), true;
     }
     if (req.method !== 'POST') { res.setHeader('Allow', 'GET, POST'); return send(res, 405, {error: 'Method not allowed'}), true; }
     if (!localWrite(req)) return send(res, 403, {error: 'Forbidden'}), true;
@@ -640,6 +748,26 @@ export async function handleHouston(req, res, url, {localWrite}) {
       await saveKeys(updates);
       return send(res, 200, {saved: Object.keys(updates)}), true;
     } catch (e) { return send(res, e.status || 400, {error: e.message}), true; }
+  }
+  // Trane Home sign-in from the remote: {"email", "password"} signs in and keeps only the
+  // session; {"signOut": true} forgets it.
+  if (p === '/api/houston/trane') {
+    if (req.method !== 'POST') { res.setHeader('Allow', 'POST'); return send(res, 405, {error: 'Method not allowed'}), true; }
+    if (!localWrite(req)) { req.resume(); return send(res, 403, {error: 'Forbidden'}), true; }
+    let b;
+    try { b = await readBody(req, 2000); } catch (e) { return send(res, e.status || 400, {error: e.message}), true; }
+    const reset = () => { traneOut = null; Object.assign(panels.ac, {data: null, at: 0, ok: false, error: null, tried: 0}); };
+    if (b?.signOut === true) { await rm(TRANE_FILE, {force: true}); reset(); return send(res, 200, {signedIn: false}), true; }
+    const email = typeof b?.email === 'string' ? b.email.trim() : '', password = typeof b?.password === 'string' ? b.password : '';
+    if (!email || !password || email.length > 200 || password.length > 200) return send(res, 400, {error: 'Enter your Trane Home email and password.'}), true;
+    try {
+      const s = await traneSignIn(email, password);
+      await saveTrane(s); reset();
+      return send(res, 200, {signedIn: true, house: s.house}), true;
+    } catch (e) {
+      if (e.status === 401) return send(res, 401, {error: 'Trane Home didn’t accept that email and password.'}), true;
+      return send(res, 502, {error: `Couldn’t sign in to Trane Home: ${e.message}`}), true;
+    }
   }
   if (p === '/api/houston/key') {
     if (req.method !== 'POST') { res.setHeader('Allow', 'POST'); return send(res, 405, {error: 'Method not allowed'}), true; }

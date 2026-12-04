@@ -90,10 +90,19 @@ header{display:flex;justify-content:space-between;align-items:flex-start;height:
 .calsum{font-size:44px;font-weight:800;letter-spacing:-1px;margin-top:14px}
 /* gk */
 .art{width:96px;height:96px;border-radius:18px;flex:none;background:radial-gradient(circle at 30% 25%,#5ff0ff,#1a6bff 55%,#141c5c);display:flex;align-items:center;justify-content:center;font-weight:900;font-size:34px;letter-spacing:-1px;box-shadow:0 0 30px rgba(63,224,255,.35)}
-/* home */
-.hgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}
-.hgrid .chip{font-size:13px;color:var(--dim);font-weight:700;letter-spacing:1px;padding:6px 12px}
+/* ac (Trane Home) */
+.actop{display:flex;align-items:center;gap:18px;margin-top:12px}
+.actop .num{font-size:66px}
+.acst{font-size:23px;font-weight:700;line-height:1.25;min-width:0}.acst small{display:block;font-size:17px;color:var(--dim);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acst svg,.acrow svg{width:22px;height:22px;vertical-align:-3px;margin-right:6px}
+.cool{color:var(--cy)}.heat{color:#ffb36b}
+.hgrid{position:absolute;left:24px;right:24px;bottom:20px;display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.hgrid .chip{font-size:12px;color:var(--dim);font-weight:700;letter-spacing:1px;padding:6px 10px;white-space:nowrap;overflow:hidden}
 .hgrid b{display:block;font-size:18px;color:#c8d5ea;letter-spacing:0}
+.acrow{display:flex;align-items:center;gap:14px;height:50px;border-bottom:1px solid rgba(255,255,255,.07);font-size:19px;font-weight:600}
+.acrow:last-child{border:none}.acrow .n{font-size:20px;font-weight:700;flex:none;max-width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acrow .t{font-size:28px;font-weight:800;letter-spacing:-1px;flex:none}.acrow .s{margin-left:auto;text-align:right;white-space:nowrap;font-size:17px;overflow:hidden;text-overflow:ellipsis}
+.acrow .s svg{width:19px;height:19px;margin-right:4px}
 .offtag{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:800;letter-spacing:2px;color:#ffb3ba;padding:5px 12px;border-radius:10px;background:rgba(255,90,106,.13);border:1px solid rgba(255,90,106,.35)}
 .offtag:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--neg);box-shadow:0 0 8px var(--neg)}
 /* log */
@@ -151,7 +160,7 @@ body.detail #detail .inner{opacity:1}
  <div class="grid" id="row2">
   <div class="card" id="c-calendar" data-k="calendar"></div>
   <div class="card" id="c-gk" data-k="gkdaily"></div>
-  <div class="card" id="c-home" data-k="home"></div>
+  <div class="card" id="c-ac" data-k="ac"></div>
  </div>
  <div class="grid" id="row3">
   <div class="card" id="log" data-k="log"></div>
@@ -180,7 +189,10 @@ rain:`<svg viewBox="0 0 48 48" class="wi"><path d="M14 30h22a8 8 0 0 0 0-16 11 1
 storm:`<svg viewBox="0 0 48 48" class="wi"><path d="M14 30h22a8 8 0 0 0 0-16 11 11 0 0 0-21-2 9 9 0 0 0-1 18z" fill="#c9d8f2"/><path d="M25 30l-5 9h5l-3 7 9-11h-5l3-5z" fill="#ffd65c"/></svg>`,
 moon:`<svg viewBox="0 0 48 48" class="wi"><path d="M30 8a16 16 0 1 0 10 26A13 13 0 0 1 30 8z" fill="#e9f2ff"/></svg>`,
 car:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 15l2-6h14l2 6v4H3z"/><circle cx="7" cy="17" r="1.5"/><circle cx="17" cy="17" r="1.5"/></svg>`,
-home:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-7 9 7v9H3z"/></svg>`,
+snow:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7M9 4l3 3 3-3M9 20l3-3 3 3"/></svg>`,
+flame:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 22c4 0 7-2.8 7-7 0-4-3-6-4-10-2 2-3 4-3 6-1-1-2-2-2-4-3 3-5 5.5-5 8 0 4.2 3 7 7 7z"/></svg>`,
+fan:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="2"/><path d="M12 10c0-4 1-7 4-7s2 5-4 7zM14 12c4 0 7 1 7 4s-5 2-7-4zM12 14c0 4-1 7-4 7s-2-5 4-7zM10 12c-4 0-7-1-7-4s5-2 7 4z"/></svg>`,
+therm:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 14.8V4a2 2 0 0 0-4 0v10.8a4 4 0 1 0 4 0z"/></svg>`,
 chart:`<svg viewBox="0 0 24 24" fill="none" stroke="#3fe0ff" stroke-width="2.4" stroke-linecap="round"><path d="M3 17l5-5 4 3 8-8"/></svg>`,
 btc:`<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#f7931a"/><text x="12" y="16.5" text-anchor="middle" font-size="13" font-weight="800" fill="#fff" font-family="Arial">₿</text></svg>`,
 ball:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg>`,
@@ -210,6 +222,12 @@ const tCharge=t=>t.charging=="Charging"?`<span class="pos">⚡ Charging${t.minut
 const tChargeShort=t=>t.charging=="Charging"?`<span class="pos">⚡ ${t.minutes_to_full?`full in ${hm(t.minutes_to_full)}`:"Charging"}</span>`:tCharge(t);
 const tWhere=t=>t.driving?`Driving${t.speed!=null?` · ${t.speed} mph`:""}`:`${esc(t.location?.label||"Parked")}${t.state=="asleep"?" · asleep":""}`;
 const teslaOn=t=>t&&t.battery!=null;
+/* AC (Trane Home): what it's set to, and what it's doing, in a few words */
+const acOn=a=>a&&a.thermostats&&a.thermostats.length>0;
+const acSet=t=>t.mode=="Cool"&&t.cool!=null?`${t.cool}°`:t.mode=="Heat"&&t.heat!=null?`${t.heat}°`:t.mode=="Auto"&&t.heat!=null&&t.cool!=null?`${t.heat}–${t.cool}°`:null;
+const acCls=t=>/cool/i.test(t.status)?"cool":/heat/i.test(t.status)?"heat":/offline/i.test(t.status)?"neg":/fan/i.test(t.status)?"sub":"dim";
+const acIcon=t=>/cool/i.test(t.status)?I.snow:/heat/i.test(t.status)?I.flame:/fan/i.test(t.status)?I.fan:I.therm;
+const acDoing=(t,short)=>{if(!t.online)return "Offline";if(t.mode=="Off")return "System off";const set=acSet(t);return /cool|heat/i.test(t.status)?`${t.status}${set?` to ${set}`:""}`:`${t.status}${set?` · ${short?"":"set "}${set}`:""}`};
 /* ---- renderers ---- */
 const R={
 weather(w){if(!w)return;const t=w.days[0]||{};
@@ -255,8 +273,13 @@ gkdaily(g){if(!g)return;const e=g.episodes[0],s=g.episodes.find(x=>x.special);
  $("#c-gk").innerHTML=`<div class="lab">GK Daily <span class="r">LATEST</span></div><span class="sd"></span>
  <div style="display:flex;gap:18px;margin-top:16px"><div class="art">GK</div><div style="min-width:0"><div style="font-size:24px;font-weight:700;line-height:1.2">${esc(e.title)}</div><div class="sub" style="font-size:17px;font-weight:600;margin-top:6px">${wk(e.pub)} ${tm(e.pub)} · ${esc((e.dur||"").replace(/^00:/,""))}</div></div></div>
  ${s?`<div class="dim" style="font-size:16px;font-weight:600;margin-top:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><span style="color:var(--cy);font-weight:800;letter-spacing:1.5px">SPECIAL</span> ${esc(s.title.split(" — ")[0])}</div>`:""}`},
-home(h){$("#c-home").innerHTML=`<div class="lab">Home</div><span class="sd ${h?"":"off"}"></span>${h?"":`<div style="margin-top:12px"><span class="offtag">NOT CONNECTED</span></div>`}
- <div class="hgrid">${["Locks","Climate","Garage","Lights"].map(x=>`<div class="chip">${x.toUpperCase()}<b>${esc(h?.[x.toLowerCase()]??"—")}</b></div>`).join("")}</div>`},
+ac(a){const on=acOn(a),T=on?a.thermostats:[],t=T[0];
+ let html=`<div class="lab">AC · Trane Home${T.length>1?`<span class="r">${T.length} SYSTEMS</span>`:""}</div><span class="sd ${on?"":"off"}"></span>`;
+ if(!on)html+=`<div class="num" style="font-size:44px;margin-top:16px;letter-spacing:-1px">Not connected</div><div class="sub" style="font-size:18px;font-weight:600;margin-top:10px;line-height:1.35">${ERR.ac?esc(ERR.ac):"Sign in to Trane Home on the remote"}</div><div style="margin-top:12px"><span class="offtag">OFFLINE</span></div>`;
+ else if(T.length==1)html+=`<div class="actop"><div class="num">${t.temp??"—"}°</div><div class="acst ${acCls(t)}">${acIcon(t)}${esc(acDoing(t))}<small>${esc(t.name)}${t.hold=="Hold"?" · on hold":t.hold=="Schedule"?" · on schedule":""}</small></div></div>
+  <div class="hgrid">${[["Mode",t.mode],["Humidity",t.humidity!=null?t.humidity+"%":null],["Outside",t.outdoor!=null?t.outdoor+"°":null],["Fan",t.fan]].map(([k,v])=>`<div class="chip">${k.toUpperCase()}<b>${esc(v??"—")}</b></div>`).join("")}</div>`;
+ else html+=`<div style="margin-top:6px">${T.slice(0,3).map(t=>`<div class="acrow"><div class="n">${esc(t.name)}</div><div class="t">${t.temp??"—"}°</div><div class="s ${acCls(t)}">${acIcon(t)}${esc(acDoing(t,1))}</div></div>`).join("")}</div>`;
+ $("#c-ac").innerHTML=html},
 };
 function pills(){const w=D.weather,m=D.market,s=D._sports||D.sports;const out=[];
  const live=s&&s.teams.filter(t=>t.status=="live");
@@ -265,6 +288,7 @@ function pills(){const w=D.weather,m=D.market,s=D._sports||D.sports;const out=[]
  if(m){const b=m.positions.find(p=>p.sym=="IBIT");if(b)out.push(`<div class="pill">${I.btc}IBIT <span class="${cls(b.pct)}">${pct(b.pct)}</span></div>`);
   const spy=m.indices.find(i=>i.sym=="SPY");if(spy)out.push(`<div class="pill">${I.chart}S&amp;P <span class="${cls(spy.pct)}">${pct(spy.pct)}</span></div>`)}
  if(w)out.push(`<div class="pill">${wicon(w.now).replace('class="wi"','')}${w.temp}° ${esc(w.now.split(" ").slice(-2).join(" "))}</div>`);
+ const ac=D.ac;if(acOn(ac)){const t=ac.thermostats[0];out.push(`<div class="pill"><span class="${acCls(t)}" style="display:flex">${acIcon(t)}</span>${t.temp??"—"}° ${esc(t.online?(t.mode=="Off"?"Off":t.status):"Offline")}</div>`)}
  const tz=D.tesla;out.push(teslaOn(tz)?`<div class="pill">${I.car}Model 3 ${tz.battery}%${tz.charging=="Charging"?' <span class="pos">⚡</span>':""}</div>`:`<div class="pill off">${I.car}Model 3 —</div>`);
  out.push(NET_OK?`<div class="pill"><span class="d"></span>Live</div>`:`<div class="pill off"><span class="d"></span>Offline</div>`);
  $("#pills").innerHTML=out.join("")}
@@ -296,10 +320,13 @@ tesla:t=>teslaOn(t)?`<h1>${esc(t.name)} · Teslemetry</h1><img src="/houston-ass
  <div class="dgrid" style="grid-template-columns:repeat(3,1fr);width:760px">${[["Where",tWhere(t)],["Doors",t.locked==null?"—":t.locked?"Locked":"Unlocked"],["Sentry",t.sentry==null?"—":t.sentry?"On":"Off"],["Inside",t.inside_f!=null?`${t.inside_f}°${t.climate_on?" · climate on":""}`:"—"],["Outside",t.outside_f!=null?`${t.outside_f}°`:"—"],["Odometer",t.odometer!=null?`${t.odometer.toLocaleString("en-US")} mi`:"—"]].map(([k,v])=>`<div class="chip"><b style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${v}</b>${k.toUpperCase()}</div>`).join("")}</div>
  <div class="dim" style="font-size:18px;font-weight:600;margin-top:16px">As of ${tm(t.as_of)}${t.software?` · software ${esc(t.software)}`:""}</div>`
  :`<h1>Tesla Model 3</h1><img src="/houston-assets/tesla-m3.png" style="position:absolute;right:30px;bottom:40px;width:640px;opacity:.95;filter:drop-shadow(0 20px 30px rgba(0,0,0,.6))"><div class="big" style="font-size:72px;margin-top:16px">Not connected</div><div class="sub" style="font-size:26px;line-height:1.5;margin-top:18px;width:640px">To show charge, range and location, sign in at teslemetry.com with your Tesla account, create an access token with Vehicle data, and paste it under Houston view keys on the remote. The token stays on the Mini; the TV never sees it.</div><div style="margin-top:24px"><span class="offtag">OFFLINE</span></div>`,
-home:()=>`<h1>Home</h1><div class="big" style="font-size:72px;margin-top:16px">Not connected</div><div class="sub" style="font-size:26px;line-height:1.5;margin-top:18px;width:900px">Locks, climate, garage and lights appear here once an Apple Home bridge is reachable: Home Assistant on the Tower (HomeKit Controller), or iPhone Home-read permission for Grok Bot.</div>`,
+ac:a=>acOn(a)?`<h1>${esc(a.house||"Home")} · Trane Home</h1>${a.thermostats.map(t=>`<div style="display:flex;align-items:baseline;gap:22px;margin-top:${a.thermostats.length>1?10:16}px"><div class="big" ${a.thermostats.length>1?'style="font-size:72px"':""}>${t.temp??"—"}°</div><div style="font-size:30px;font-weight:700" class="${acCls(t)}">${acIcon(t).replace("<svg",'<svg style="width:30px;height:30px;vertical-align:-4px;margin-right:8px"')}${esc(acDoing(t))}<br><span class="dim" style="font-size:22px;font-weight:600">${esc(t.name)}${t.updated?` · as of ${tm(t.updated)}`:""}</span></div></div>
+ <div class="dgrid" style="grid-template-columns:repeat(6,1fr);margin-top:${a.thermostats.length>1?12:22}px">${[["Mode",t.mode],["Set to",acSet(t)],["Fan",t.fan],["Humidity",t.humidity!=null?t.humidity+"%":null],["Outside",t.outdoor!=null?t.outdoor+"°":null],["Schedule",t.hold=="Hold"?"On hold":t.hold=="Schedule"?"Following":null]].map(([k,v])=>`<div class="chip"><b>${esc(v??"—")}</b>${k.toUpperCase()}</div>`).join("")}</div>
+ ${t.zones.length?`<div class="dgrid" style="grid-template-columns:repeat(4,1fr);margin-top:12px">${t.zones.slice(0,8).map(z=>`<div class="chip"><b>${z.temp??"—"}°</b>${esc(z.name.toUpperCase())}<br><span class="dim" style="letter-spacing:0;font-weight:600">${esc([z.status,z.mode=="Cool"&&z.cool!=null?`set ${z.cool}°`:z.mode=="Heat"&&z.heat!=null?`set ${z.heat}°`:z.mode=="Auto"&&z.heat!=null&&z.cool!=null?`set ${z.heat}–${z.cool}°`:""].filter(Boolean).join(" · "))}</span></div>`).join("")}</div>`:""}`).join("")}`
+ :`<h1>AC · Trane Home</h1><div class="big" style="font-size:72px;margin-top:16px">Not connected</div><div class="sub" style="font-size:26px;line-height:1.5;margin-top:18px;width:980px">${ERR.ac?esc(ERR.ac)+"<br>":""}To show your thermostat here, open the phone remote, go to Houston view keys and sign in with your Trane Home email and password. Only the sign-in's session is kept on the Mini, never the password, and this view never changes the thermostat.</div>`,
 log:()=>$("#log").innerHTML};
 let openCard=null;
-function openDetail(k){const src=document.querySelector(`.card[data-k="${k}"]`);if(!src||!DV[k]||(D[k]==null&&!["tesla","home","log"].includes(k)))return;const d=$("#detail"),r=box(src);
+function openDetail(k){const src=document.querySelector(`.card[data-k="${k}"]`);if(!src||!DV[k]||(D[k]==null&&!["tesla","ac","log"].includes(k)))return;const d=$("#detail"),r=box(src);
  openCard=src;Object.assign(d.style,{display:"block",left:r.left+"px",top:r.top+"px",width:r.width+"px",height:r.height+"px",transition:"none"});
  d.innerHTML=`<div class="inner">${DV[k](D[k])}<div class="close">✕</div><div class="foot"><span>Updated ${tm(Date.now())} CT · read-only</span><span>◀ ▶ Other cards · Back Close</span></div></div>`;
  d.offsetWidth;d.style.transition="";document.body.classList.add("detail");src.style.opacity=0;
@@ -330,15 +357,15 @@ addEventListener("click",e=>{lastInput=Date.now();if(saverOn)return saver(false)
 /* ---- data ---- */
 /* Each panel stands alone: a source that fails keeps its last good data with a red dot;
    with no data yet the card says why instead of staying blank. */
-const CARD={weather:"#c-weather",market:"#c-market",sports:"#c-sports",calendar:"#c-calendar",gkdaily:"#c-gk",tesla:"#c-tesla",home:"#c-home"};
-const LABEL={weather:"Houston",market:"Markets · S&amp;P 500",sports:"Houston Sports",calendar:"Today · Google Calendar",gkdaily:"GK Daily"};
+const CARD={weather:"#c-weather",market:"#c-market",sports:"#c-sports",calendar:"#c-calendar",gkdaily:"#c-gk",tesla:"#c-tesla",ac:"#c-ac"};
+const LABEL={weather:"Houston",market:"Markets · S&amp;P 500",sports:"Houston Sports",calendar:"Today · Google Calendar",gkdaily:"GK Daily",ac:"AC · Trane Home"};
 const OK={},ERR={};let NET_OK=true;
-function dot(k){if(k=="home")return;const el=document.querySelector(CARD[k]+" .sd");if(el)el.classList.toggle("off",!OK[k]||(k=="tesla"&&!teslaOn(D.tesla)))}
+function dot(k){const el=document.querySelector(CARD[k]+" .sd");if(el)el.classList.toggle("off",!OK[k]||(k=="tesla"&&!teslaOn(D.tesla))||(k=="ac"&&!acOn(D.ac)))}
 function blank(k,why){$(CARD[k]).innerHTML=`<div class="lab">${LABEL[k]}</div><span class="sd off"></span><div class="empty">${esc(why||"Waiting for data…")}</div>`}
 async function load(which){try{const res=await fetch(which?`/api/houston/${which}`:"/api/houston/all",{cache:"no-store"});if(!res.ok)throw Error(res.status);const a=await res.json();const set=which?{[which]:a}:a;D.at=D.at||{};NET_OK=true;
  for(const k in set){const p=set[k];if(!p||!CARD[k])continue;OK[k]=p.ok!==false;ERR[k]=p.ok===false?p.error:null;
-  if(p.data!=null){D[k]=p.data;D.at[k]=p.at}else if(k=="tesla"||k=="home")D[k]=null;
-  if(D[k]!=null||k=="tesla"||k=="home"){try{R[k](D[k])}catch(e){console.error(k,e)}}else blank(k,p.error);
+  if(p.data!=null){D[k]=p.data;D.at[k]=p.at}else if(k=="tesla"||k=="ac")D[k]=null;
+  if(D[k]!=null||k=="tesla"||k=="ac"){try{R[k](D[k])}catch(e){console.error(k,e)}}else blank(k,p.error);
   dot(k)}
  pills();log();const n=D._sports&&D._sports.teams.filter(t=>t.next).sort((a,b)=>a.next.date<b.next.date?-1:1)[0];
  if(n)$("#snext").textContent=`Next up · ${n.name} ${n.next.home?"vs":"at"} ${n.next.opp} · ${wk(n.next.date)} ${tm(n.next.date)} CT`}catch(e){console.error(e);NET_OK=false;for(const k in CARD){OK[k]=false;dot(k)}pills()}}

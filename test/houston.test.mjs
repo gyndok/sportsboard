@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from '../server.mjs';
 import {houstonReturn} from '../wall.mjs';
-import {nwsWeather, holdingsOf, sessionSpark, marketBoard, eventOf, teamSchedule, teamLine, sortTeams, mlbLast, gkEpisodes, validateCalendar, parseEnv, HOUSTON_TEAMS, versionAssets} from '../houston.mjs';
+import {nwsWeather, holdingsOf, sessionSpark, marketBoard, eventOf, teamSchedule, teamLine, sortTeams, mlbLast, gkEpisodes, validateCalendar, parseEnv, HOUSTON_TEAMS, versionAssets, traneBoard, traneSignIn, traneStatus, traneTrouble} from '../houston.mjs';
 
 async function withServer(fn) {
   const server = createServer();
@@ -122,7 +122,8 @@ test('Houston page, images and panels are served; each panel stands alone', () =
   assert.equal(img.headers.get('cache-control'), 'no-cache', 'an unfingerprinted link is checked each time');
   assert.equal((await fetch(`${base}/houston-assets/..%2Fhouston.html`)).status, 404);
   const all = await (await fetch(`${base}/api/houston/all`)).json();
-  assert.deepEqual(Object.keys(all).sort(), ['calendar', 'gkdaily', 'home', 'market', 'sports', 'tesla', 'weather']);
+  assert.deepEqual(Object.keys(all).sort(), ['ac', 'calendar', 'gkdaily', 'market', 'sports', 'tesla', 'weather']);
+  assert.equal(all.ac.ok, true); assert.equal(all.ac.data, null, 'not signed in to Trane Home: the card says how');
   for (const k of ['weather', 'market', 'sports', 'gkdaily']) assert.equal(all[k].ok, false, `${k}: no network under tests, reported, not thrown`);
   assert.equal(all.tesla.ok, true); assert.equal(all.tesla.data, null);
   assert.equal((await fetch(`${base}/api/houston/nope`)).status, 404);
@@ -160,6 +161,7 @@ test('Houston calendar push needs the token, then shows on the calendar card', (
     assert.equal((await post(`${base}/api/push/tesla`, {battery: 80}, {'X-Push-Token': 'test-token-123'})).status, 200);
     assert.equal((await (await fetch(`${base}/api/houston/tesla`)).json()).data.battery, 80);
     assert.equal((await post(`${base}/api/push/garage`, {}, {'X-Push-Token': 'test-token-123'})).status, 404);
+    assert.equal((await post(`${base}/api/push/home`, {}, {'X-Push-Token': 'test-token-123'})).status, 404, 'the Home card became the AC card');
   } finally { delete process.env.PUSH_TOKEN; }
 }));
 
@@ -281,3 +283,66 @@ test('Houston Tesla: uses the car the subscription covers, not just the first on
   const none = async url => { if (url.endsWith('/api/1/vehicles')) return {response: [{vin: 'VINOFF0000001'}]}; const e = Error('api.teslemetry.com answered 402'); e.status = 402; throw e; };
   await assert.rejects(teslaRead('tok-b', null, none), e => e.status === 402, 'no covered car: the 402 comes through');
 });
+
+// Shaped like Trane Home's /mobile/houses/<id> answer (the Nexia API).
+const traneHouse = devices => ({success: true, result: {id: 4242, name: 'River Oaks', _links: {child: [
+  {href: 'https://www.tranehome.com/mobile/houses/4242/devices', data: {items: devices}},
+  {href: 'https://www.tranehome.com/mobile/houses/4242/automations', data: {items: []}}]}}});
+const zone = (name, temp, heat, cool, extra = {}) => ({name, temperature: temp, setpoints: {heat, cool}, zone_status: '', current_zone_mode: 'AUTO',
+  settings: [{type: 'zone_mode', current_value: 'AUTO'}, {type: 'run_mode', current_value: 'run_schedule'}], features: [{name: 'thermostat', temperature: temp, scale: 'f'}], ...extra});
+
+test('Houston AC: Trane Home thermostats for the card', () => {
+  const one = traneBoard(traneHouse([{type: 'xxl_thermostat', name: 'Hallway', system_status: 'Cooling', connected: true, has_outdoor_temperature: true, outdoor_temperature: '84', indoor_humidity: '52',
+    last_updated_at: '2026-12-04T16:20:00.000-06:00', zones: [zone('NativeZone', 74, 68, 72, {settings: [{type: 'zone_mode', current_value: 'COOL'}]})],
+    features: [{name: 'thermostat', temperature: 74, status: 'Cooling', scale: 'f'}, {name: 'thermostat_mode', value: 'COOL'}],
+    settings: [{type: 'system_mode', current_value: 'COOL'}, {type: 'fan_mode', current_value: 'auto', options: [{label: 'Auto', value: 'auto'}, {label: 'On', value: 'on'}]}, {type: 'scale', current_value: 'f'}]}]), Date.parse('2026-12-04T22:21:00Z'));
+  assert.equal(one.house, 'River Oaks');
+  assert.deepEqual(one.thermostats[0], {name: 'Hallway', online: true, status: 'Cooling', mode: 'Cool', temp: 74, heat: 68, cool: 72, fan: 'Auto', humidity: 52, outdoor: 84,
+    scale: 'F', hold: null, zones: [], updated: '2026-12-04T22:20:00.000Z'});
+  const two = traneBoard(traneHouse([
+    {type: 'xxl_thermostat', name: 'Downstairs', system_status: 'System Idle', has_outdoor_temperature: true, outdoor_temperature: '84', indoor_humidity: '--',
+      zones: [zone('Living', 71, 63, 79), zone('Kitchen', 73, 63, 76, {zone_status: 'Damper Open'})], features: [{name: 'thermostat', temperature: 71, status: 'System Idle', scale: 'f'}], settings: []},
+    {type: 'xxl_thermostat', name: 'Upstairs', system_status: 'NOT CONNECTED', connected: false, has_outdoor_temperature: false, zones: [zone('NativeZone', 76, 66, 75)], features: [], settings: []},
+    {type: 'xxl_lock', name: 'Front door'}]));
+  assert.equal(two.thermostats.length, 2, 'only thermostats');
+  const [down, up] = two.thermostats;
+  assert.equal(down.status, 'Idle'); assert.equal(down.humidity, null, '"--" is no reading'); assert.equal(down.mode, 'Auto'); assert.equal(down.hold, 'Schedule');
+  assert.deepEqual(down.zones.map(z => [z.name, z.temp, z.status, z.cool]), [['Living', 71, '', 79], ['Kitchen', 73, 'Damper Open', 76]]);
+  assert.equal(up.online, false); assert.equal(up.status, 'Offline'); assert.equal(up.outdoor, null); assert.equal(up.temp, 76);
+  assert.deepEqual(['Heating', 'System Off', 'Waiting...', 'Fan Running', ''].map(traneStatus), ['Heating', 'Off', 'Waiting', 'Fan running', 'Idle']);
+  assert.throws(() => traneBoard(traneHouse([{type: 'xxl_lock', name: 'Front door'}])), /No thermostat/);
+  assert.throws(() => traneBoard({success: true, result: null}), /no home data/);
+});
+
+test('Houston AC: signs in to Trane Home once and keeps only the session', async () => {
+  const calls = [];
+  const req = async (url, o) => {
+    calls.push({url, ...o});
+    if (url.endsWith('/mobile/accounts/sign_in')) return {success: true, result: {mobile_id: 777, api_key: 'k-123'}};
+    if (url.endsWith('/mobile/session')) return {success: true, result: {_links: {child: [{href: 'https://www.tranehome.com/mobile/houses/4242', data: {id: 4242, name: 'River Oaks'}}]}}};
+    throw Error(`unexpected ${url}`);
+  };
+  const s = await traneSignIn('me@example.com', 'pw-secret', req);
+  assert.deepEqual({mobile_id: s.mobile_id, api_key: s.api_key, house_id: s.house_id, house: s.house}, {mobile_id: 777, api_key: 'k-123', house_id: 4242, house: 'River Oaks'});
+  assert.ok(!JSON.stringify(s).includes('pw-secret'), 'the password is not part of what gets saved');
+  assert.equal(calls[0].url, 'https://www.tranehome.com/mobile/accounts/sign_in');
+  assert.equal(calls[0].body.login, 'me@example.com'); assert.equal(calls[0].body.password, 'pw-secret'); assert.equal(calls[0].session, undefined);
+  assert.deepEqual(calls[1].session, {mobile_id: 777, api_key: 'k-123', device_uuid: s.device_uuid}); assert.equal(calls[1].body.device_uuid, s.device_uuid);
+  const bad = Object.assign(Error('Invalid username or password.'), {status: 401});
+  await assert.rejects(traneSignIn('me@example.com', 'nope', async () => { throw bad; }), /Invalid username/);
+  assert.match(traneTrouble({status: 302}), /Sign in again/); assert.match(traneTrouble({status: 404}), /Sign in again/);
+});
+
+test('Houston AC: the remote\'s Trane sign-in is home-network only and checks its input', () => withServer(async base => {
+  const url = `${base}/api/houston/trane`;
+  assert.equal((await post(url, {email: 'me@example.com', password: 'x'}, {Origin: 'http://evil.example'})).status, 403);
+  assert.equal((await fetch(url)).status, 405);
+  assert.equal((await post(url, {email: 'me@example.com'})).status, 400);
+  assert.equal((await post(url, {email: 'me@example.com', password: 'x'.repeat(201)})).status, 400);
+  const out = await post(url, {signOut: true});
+  assert.equal(out.status, 200); assert.equal((await out.json()).signedIn, false);
+  const keys = await (await fetch(`${base}/api/houston/keys`)).json();
+  assert.deepEqual(keys.trane, {set: false, house: null});
+  const page = await (await fetch(`${base}/houston`)).text();
+  assert.match(page, /id="c-ac"/); assert.doesNotMatch(page, /id="c-home"/);
+}));
