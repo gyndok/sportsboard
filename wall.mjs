@@ -637,7 +637,7 @@ function desiredWindows(area) {
   } else if (state.mode === 'sportsboard' || state.mode === 'election' || state.mode === 'houston') {
     // One window for all three, so switching between them is quick, and the Houston page
     // stays in a visible wall window, where Chrome never throttles it.
-    want.push({key: 'main', url: state.mode === 'houston' ? `${base}/houston` : state.mode === 'election' && electionOn() ? config.election.url : `${base}/?tv=1`, rect: area});
+    want.push({key: 'main', url: state.mode === 'houston' ? `${base}/houston?tv=1` : state.mode === 'election' && electionOn() ? config.election.url : `${base}/?tv=1`, rect: area});
   } else if (state.mode === 'calm') {
     want.push({key: 'calm', url: `${base}/calm`, rect: area});
   }
