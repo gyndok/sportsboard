@@ -170,6 +170,8 @@ At the top of the remote:
 | **Clean screen** | Hides the Dock, menu bar and window title bars, and moves the mouse pointer to the edge of the screen. Turning it off, or choosing **Off**, puts your Dock and menu bar back the way they were. |
 | **TV screen** | Only shown when the Mac has more than one screen. Tap the one that should show the wall. When the wall is on a second screen, you can keep working on the main one: Clean screen leaves your Dock, menu bar and mouse alone there, and the wall doesn't pull Chrome in front of what you're doing. |
 
+When Sportsboard restarts, after an update for example, the remote reloads itself within 15 seconds, so new buttons show up without you doing anything.
+
 The **← Board** link opens the scoreboard on your phone. It's handy for checking scores without changing the TV.
 
 At the bottom of the remote, **Fix-its** has two buttons:

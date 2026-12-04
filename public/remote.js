@@ -8,9 +8,15 @@ const layoutIcons = {
   grid: ['0/0/1/1', '0/1/1/2', '1/0/2/1', '1/1/2/2'], main2: ['0/0/2/1', '0/1/1/2', '1/1/2/2'], main3: ['0/0/3/2', '0/2/1/3', '1/2/2/3', '2/2/3/3']
 };
 
+// When Sportsboard restarts (after an update, say), reload this page too, so the remote
+// always has the buttons of the version that's running.
+let pageStarted = null;
 async function load() {
   try {
-    const r = await fetch('/api/wall'); wall = await r.json(); render();
+    const r = await fetch('/api/wall', {cache: 'no-store'}); wall = await r.json();
+    if (pageStarted && wall.started && wall.started !== pageStarted) return location.reload();
+    pageStarted ||= wall.started;
+    render();
   } catch { $('#status').textContent = 'Mini unreachable'; }
 }
 
