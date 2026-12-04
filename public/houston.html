@@ -204,6 +204,12 @@ function clock(){const n=new Date();const p=n.toLocaleTimeString("en-US",{timeZo
  $("#clk").innerHTML=`${p[0]}<small>${p[1]}</small>`;$("#sclk").innerHTML=`${p[0]}<small>${p[1]}</small>`;
  const ds=n.toLocaleDateString("en-US",{timeZone:TZ,weekday:"long",month:"long",day:"numeric"});$("#dt").textContent=ds;$("#sdt").textContent=ds}
 setInterval(clock,1000);clock();
+/* ---- Tesla (Teslemetry) wording ---- */
+const hm=m=>m==null?"":m>=60?`${Math.floor(m/60)}h ${m%60?String(m%60).padStart(2,"0")+"m":""}`.trim():`${m}m`;
+const tCharge=t=>t.charging=="Charging"?`<span class="pos">⚡ Charging${t.minutes_to_full?` · full in ${hm(t.minutes_to_full)}`:""}</span>`:t.charging=="Complete"?"Charged":t.charging=="Stopped"?"Plugged in":"";
+const tChargeShort=t=>t.charging=="Charging"?`<span class="pos">⚡ ${t.minutes_to_full?`full in ${hm(t.minutes_to_full)}`:"Charging"}</span>`:tCharge(t);
+const tWhere=t=>t.driving?`Driving${t.speed!=null?` · ${t.speed} mph`:""}`:`${esc(t.location?.label||"Parked")}${t.state=="asleep"?" · asleep":""}`;
+const teslaOn=t=>t&&t.battery!=null;
 /* ---- renderers ---- */
 const R={
 weather(w){if(!w)return;const t=w.days[0]||{};
@@ -233,9 +239,10 @@ sports(s){if(!s)return;let T=s.teams;
  else html+=`<div style="margin-top:8px">${T.slice(0,5).map(row).join("")}</div>`;
  function t0(l){return l[0]} function row(t){return `<div class="trow"><img src="${t.logo}"><div class="n">${t.name}<small>${t.league}${t.record?" · "+t.record:""}</small></div><div class="x">${line(t)}</div></div>`}
  $("#c-sports").innerHTML=html;D._sports=s},
-tesla(t){$("#c-tesla").innerHTML=`<div class="glow"></div><img class="car" src="/houston-assets/tesla-m3.png"><div class="lab">Tesla Model 3</div><span class="sd ${t?"":"off"}"></span>
- ${t?`<div class="num" style="font-size:72px;margin-top:14px">${t.battery??"—"}%</div>${t.range!=null?`<div class="sub" style="font-size:20px;font-weight:600;margin-top:8px">${esc(t.range)} mi range</div>`:""}`:`<div class="num" style="font-size:44px;margin-top:16px;letter-spacing:-1px">Not connected</div>
- <div class="sub" style="font-size:18px;font-weight:600;margin-top:10px;line-height:1.35;width:250px">Charge · range · location<br>need a Tesla Fleet API token</div><div style="margin-top:14px"><span class="offtag">OFFLINE</span></div>`}`},
+tesla(t){const on=teslaOn(t);$("#c-tesla").innerHTML=`<div class="glow"></div><img class="car" src="/houston-assets/tesla-m3.png"><div class="lab">${esc(on&&t.name||"Tesla Model 3")}</div><span class="sd ${on?"":"off"}"></span>
+ ${on?`<div class="num" style="font-size:72px;margin-top:14px">${t.battery}%</div><div class="sub" style="font-size:20px;font-weight:600;margin-top:6px">${t.range!=null?`${t.range} mi`:""}${t.range!=null&&tCharge(t)?" · ":""}${tChargeShort(t)}</div>
+ <div class="dim" style="font-size:17px;font-weight:600;margin-top:8px;width:250px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${tWhere(t)}${t.locked===false?' · <span class="neg">unlocked</span>':""}</div>`:`<div class="num" style="font-size:44px;margin-top:16px;letter-spacing:-1px">Not connected</div>
+ <div class="sub" style="font-size:18px;font-weight:600;margin-top:10px;line-height:1.35;width:250px">Charge · range · location<br>add a Teslemetry token on the remote</div><div style="margin-top:14px"><span class="offtag">OFFLINE</span></div>`}`},
 calendar(c){if(!c)return;const now=new Date(),td=dday(now),tmw=dday(new Date(now.getTime()+864e5));const ev=c.events||[];
  const t=ev.filter(e=>dday(e.start)==td),m=ev.filter(e=>dday(e.start)==tmw),left=t.filter(e=>new Date(e.end)>now);
  $("#c-calendar").innerHTML=`<div class="lab">Today · Google Calendar</div><span class="sd"></span>
@@ -258,7 +265,7 @@ function pills(){const w=D.weather,m=D.market,s=D._sports||D.sports;const out=[]
  if(m){const b=m.positions.find(p=>p.sym=="IBIT");if(b)out.push(`<div class="pill">${I.btc}IBIT <span class="${cls(b.pct)}">${pct(b.pct)}</span></div>`);
   const spy=m.indices.find(i=>i.sym=="SPY");if(spy)out.push(`<div class="pill">${I.chart}S&amp;P <span class="${cls(spy.pct)}">${pct(spy.pct)}</span></div>`)}
  if(w)out.push(`<div class="pill">${wicon(w.now).replace('class="wi"','')}${w.temp}° ${esc(w.now.split(" ").slice(-2).join(" "))}</div>`);
- out.push(`<div class="pill off">${I.car}Model 3 —</div>`);
+ const tz=D.tesla;out.push(teslaOn(tz)?`<div class="pill">${I.car}Model 3 ${tz.battery}%${tz.charging=="Charging"?' <span class="pos">⚡</span>':""}</div>`:`<div class="pill off">${I.car}Model 3 —</div>`);
  out.push(NET_OK?`<div class="pill"><span class="d"></span>Live</div>`:`<div class="pill off"><span class="d"></span>Offline</div>`);
  $("#pills").innerHTML=out.join("")}
 function log(){const L=[];const at=k=>D.at&&D.at[k]?tm(D.at[k]*1000):tm(Date.now());const s=D._sports||D.sports,m=D.market,w=D.weather,g=D.gkdaily;
@@ -266,7 +273,7 @@ function log(){const L=[];const at=k=>D.at&&D.at[k]?tm(D.at[k]*1000):tm(Date.now
  if(m){const spy=m.indices.find(i=>i.sym=="SPY");L.push([at("market"),"Market",`SPY ${money(spy.px)} ${pct(spy.pct)} · ${m.positions.length} holdings tracked (${esc(m.positions_as_of)})`])}
  if(w)L.push([at("weather"),"Weather",`NWS Houston ${w.temp}° · ${esc(w.now)}${w.alerts.length?" · ⚠ "+esc(w.alerts[0]):" · no alerts"}`]);
  if(g)L.push([tm(g.episodes[0].pub),"GK Daily",`Published “${esc(g.episodes[0].title)}”`]);
- L.push(["—","Tesla","Offline · waiting on Fleet API token"]);
+ const tl=D.tesla;L.push(teslaOn(tl)?[at("tesla"),"Tesla",`${tl.battery}%${tl.range!=null?` · ${tl.range} mi`:""}${tl.charging=="Charging"?" · charging":""} · ${tWhere(tl)}`]:["—","Tesla","Not connected · add a Teslemetry token on the remote"]);
  $("#log").innerHTML=`<div class="lab" style="margin-bottom:6px">System <span class="r">ACTIVITY</span></div>`+L.slice(0,4).map(l=>`<div class="ln"><b>${l[0]}</b><i>${l[1]}</i><span>${l[2]}</span></div>`).join("")}
 function dock(){const A=[["gkdaily","GK DAILY","linear-gradient(160deg,#2ee86f,#14a34a)",I.play],["weather","RADAR","linear-gradient(160deg,#4aa8ff,#1748c9)",I.radar],["sports","SCORES","linear-gradient(160deg,#ff7a45,#d4372a)",I.ball.replace('stroke="currentColor"','stroke="#fff"')],["market","MARKETS","linear-gradient(160deg,#16323f,#0a1820)",I.chart],["calendar","CALENDAR","linear-gradient(160deg,#ffffff,#dfe6f2)",I.cal]];
  $("#dock").innerHTML=A.map(a=>`<div class="app" data-k="${a[0]}" style="background:${a[2]};color:${a[0]=="calendar"?"#c22":"#fff"}">${a[3]}<span>${a[1]}</span></div>`).join("")}
@@ -284,7 +291,11 @@ sports:s=>{s=D._sports||s;return `<h1>Houston Sports · ESPN + MLB Stats API</h1
  <div class="x" style="font-size:24px">${n?`${md(n.date)} · ${tm(n.date)}<small>${n.home?"vs":"at"} ${esc(n.opp)}</small>`:`<span class="dim">Season over</span>`}</div></div>`}).join("")}</div>`},
 calendar:c=>`<h1>Google Calendar</h1><div class="big" style="margin-top:10px">${new Date().toLocaleDateString("en-US",{timeZone:TZ,weekday:"long"})}</div>${(c.events||[]).filter(e=>dday(e.start)==dday(new Date())).map(e=>`<div class="trow" style="height:90px"><div class="n" style="width:300px;color:var(--cy);font-size:28px">${tm(e.start)} – ${tm(e.end)}</div><div style="font-size:34px;font-weight:700">${esc(e.title)}<div class="dim" style="font-size:20px">${esc(e.location||"")}</div></div></div>`).join("")}<div class="sub" style="font-size:26px;margin-top:20px">${(()=>{const t=dday(new Date(Date.now()+864e5)),m=(c.events||[]).filter(e=>dday(e.start)==t);return m.length?`Tomorrow: ${esc(m[0].title)} · ${tm(m[0].start)}${m.length>1?` (+${m.length-1} more)`:""}`:"Tomorrow: nothing scheduled"})()}</div>`,
 gkdaily:g=>`<h1>GK Daily · Spotify for Creators</h1>${g.episodes.map(e=>`<div class="trow" style="height:96px"><div class="art" style="width:64px;height:64px;font-size:22px">GK</div><div style="font-size:28px;font-weight:700;flex:1;min-width:0">${esc(e.title)}<div class="dim" style="font-size:19px">${wk(e.pub)} ${tm(e.pub)} CT · ${esc((e.dur||"").replace(/^00:/,""))}${e.special?" · Special Edition":""}</div></div></div>`).join("")}`,
-tesla:()=>`<h1>Tesla Model 3</h1><img src="/houston-assets/tesla-m3.png" style="position:absolute;right:30px;bottom:40px;width:640px;opacity:.95;filter:drop-shadow(0 20px 30px rgba(0,0,0,.6))"><div class="big" style="font-size:72px;margin-top:16px">Not connected</div><div class="sub" style="font-size:26px;line-height:1.5;margin-top:18px;width:640px">To show charge, range and location, Geffrey signs in once to authorise a Tesla Fleet API app. The token stays on the server; the TV never sees it.</div><div style="margin-top:24px"><span class="offtag">OFFLINE</span></div>`,
+tesla:t=>teslaOn(t)?`<h1>${esc(t.name)} · Teslemetry</h1><img src="/houston-assets/tesla-m3.png" style="position:absolute;right:30px;bottom:90px;width:600px;opacity:.95;filter:drop-shadow(0 20px 30px rgba(0,0,0,.6))"><div style="display:flex;align-items:baseline;gap:22px;margin-top:10px"><div class="big">${t.battery}%</div><div class="sub" style="font-size:30px;font-weight:600">${t.range!=null?`${t.range} mi`:""}${t.limit!=null?` <span class="dim" style="font-size:22px">· limit ${t.limit}%</span>`:""}</div></div>
+ <div class="sub" style="font-size:26px;font-weight:600;margin-top:6px">${tCharge(t)||"Not charging"}${t.charging=="Charging"&&t.charger_kw?` · ${t.charger_kw} kW`:""}</div>
+ <div class="dgrid" style="grid-template-columns:repeat(3,1fr);width:760px">${[["Where",tWhere(t)],["Doors",t.locked==null?"—":t.locked?"Locked":"Unlocked"],["Sentry",t.sentry==null?"—":t.sentry?"On":"Off"],["Inside",t.inside_f!=null?`${t.inside_f}°${t.climate_on?" · climate on":""}`:"—"],["Outside",t.outside_f!=null?`${t.outside_f}°`:"—"],["Odometer",t.odometer!=null?`${t.odometer.toLocaleString("en-US")} mi`:"—"]].map(([k,v])=>`<div class="chip"><b style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${v}</b>${k.toUpperCase()}</div>`).join("")}</div>
+ <div class="dim" style="font-size:18px;font-weight:600;margin-top:16px">As of ${tm(t.as_of)}${t.software?` · software ${esc(t.software)}`:""}</div>`
+ :`<h1>Tesla Model 3</h1><img src="/houston-assets/tesla-m3.png" style="position:absolute;right:30px;bottom:40px;width:640px;opacity:.95;filter:drop-shadow(0 20px 30px rgba(0,0,0,.6))"><div class="big" style="font-size:72px;margin-top:16px">Not connected</div><div class="sub" style="font-size:26px;line-height:1.5;margin-top:18px;width:640px">To show charge, range and location, sign in at teslemetry.com with your Tesla account, create an access token with Vehicle data, and paste it under Houston view keys on the remote. The token stays on the Mini; the TV never sees it.</div><div style="margin-top:24px"><span class="offtag">OFFLINE</span></div>`,
 home:()=>`<h1>Home</h1><div class="big" style="font-size:72px;margin-top:16px">Not connected</div><div class="sub" style="font-size:26px;line-height:1.5;margin-top:18px;width:900px">Locks, climate, garage and lights appear here once an Apple Home bridge is reachable: Home Assistant on the Tower (HomeKit Controller), or iPhone Home-read permission for Grok Bot.</div>`,
 log:()=>$("#log").innerHTML};
 let openCard=null;
@@ -322,7 +333,7 @@ addEventListener("click",e=>{lastInput=Date.now();if(saverOn)return saver(false)
 const CARD={weather:"#c-weather",market:"#c-market",sports:"#c-sports",calendar:"#c-calendar",gkdaily:"#c-gk",tesla:"#c-tesla",home:"#c-home"};
 const LABEL={weather:"Houston",market:"Markets · S&amp;P 500",sports:"Houston Sports",calendar:"Today · Google Calendar",gkdaily:"GK Daily"};
 const OK={};let NET_OK=true;
-function dot(k){if(k=="tesla"||k=="home")return;const el=document.querySelector(CARD[k]+" .sd");if(el)el.classList.toggle("off",!OK[k])}
+function dot(k){if(k=="home")return;const el=document.querySelector(CARD[k]+" .sd");if(el)el.classList.toggle("off",!OK[k]||(k=="tesla"&&!teslaOn(D.tesla)))}
 function blank(k,why){$(CARD[k]).innerHTML=`<div class="lab">${LABEL[k]}</div><span class="sd off"></span><div class="empty">${esc(why||"Waiting for data…")}</div>`}
 async function load(which){try{const res=await fetch(which?`/api/houston/${which}`:"/api/houston/all",{cache:"no-store"});if(!res.ok)throw Error(res.status);const a=await res.json();const set=which?{[which]:a}:a;D.at=D.at||{};NET_OK=true;
  for(const k in set){const p=set[k];if(!p||!CARD[k])continue;OK[k]=p.ok!==false;
