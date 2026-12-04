@@ -239,3 +239,11 @@ test('Houston Tesla: Teslemetry vehicle data for the card', async () => {
   assert.equal(placeLabel({road: 'Main Street', town: 'Bellaire'}), 'Main Street, Bellaire');
   assert.equal(placeLabel({}), null);
 });
+
+test('Houston Tesla: Teslemetry errors become plain instructions', async () => {
+  const {teslemetryTrouble} = await import('../houston.mjs');
+  assert.match(teslemetryTrouble(402), /subscription or free trial/);
+  assert.match(teslemetryTrouble(403), /Vehicle data/);
+  assert.match(teslemetryTrouble(401), /new one/);
+  assert.equal(teslemetryTrouble(500, 'boom'), 'Teslemetry answered 500: boom');
+});
