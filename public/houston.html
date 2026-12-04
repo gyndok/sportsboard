@@ -1,5 +1,8 @@
 <!doctype html><html><head><meta charset="utf-8"><title>Houston • Sportsboard</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- On the TV (?tv=1) Chrome paints the window's title-bar strip with theme-color: black, like the other wall pages, and no title in it. -->
+<meta name="theme-color" content="#000000">
+<script>if(new URLSearchParams(location.search).has("tv"))document.title="\u2800"</script>
 <!-- Ported from the Tower's tv-dashboard (index.html). The 1920×1080 canvas (#stage) is scaled to fill the TV; data comes from /api/houston/* (houston.mjs). -->
 <style>
 :root{--cy:#3fe0ff;--cy2:#1fb6ff;--txt:#fff;--sub:#a9bedc;--dim:#7389ab;--neg:#ff5a6a;--pos:#45f0b0;--glass:rgba(16,28,58,.42);--line:rgba(255,255,255,.16);
