@@ -1,0 +1,186 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createServer} from '../server.mjs';
+import {houstonReturn} from '../wall.mjs';
+import {nwsWeather, holdingsOf, sessionSpark, marketBoard, eventOf, teamSchedule, teamLine, sortTeams, mlbLast, gkEpisodes, validateCalendar, parseEnv, HOUSTON_TEAMS} from '../houston.mjs';
+
+async function withServer(fn) {
+  const server = createServer();
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  try { await fn(`http://127.0.0.1:${server.address().port}`); } finally { await new Promise(r => server.close(r)); }
+}
+const post = (url, body, headers = {}) => fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json', ...headers}, body: typeof body === 'string' ? body : JSON.stringify(body)});
+
+test('Houston weather: NWS forecast paired into days, current conditions from the station', () => {
+  const period = (name, isDaytime, temperature, shortForecast, pop) => ({name, isDaytime, temperature, shortForecast, probabilityOfPrecipitation: {value: pop}});
+  const forecast = {properties: {periods: [period('This Afternoon', true, 83, 'Chance Rain Showers', 39), period('Tonight', false, 70, 'Patchy Fog', 13), period('Saturday', true, 79, 'Showers', null), period('Saturday Night', false, 71, 'Showers', 79)]}};
+  const hourly = {properties: {periods: [{startTime: '2026-12-04T15:00:00-06:00', temperature: 82, shortForecast: 'Chance Rain Showers', probabilityOfPrecipitation: {value: 32}, windSpeed: '0 mph', relativeHumidity: {value: 85}}]}};
+  const obs = {properties: {temperature: {value: 29}, relativeHumidity: {value: 62.06}, windSpeed: {value: 11.124}, heatIndex: {value: null}, windChill: {value: null}, textDescription: 'Partly Cloudy'}};
+  const w = nwsWeather({forecast, hourly, obs, alerts: {features: [{properties: {event: 'Flood Watch'}}]}});
+  assert.equal(w.temp, 84); assert.equal(w.humidity, 62); assert.equal(w.wind, '7 mph'); assert.equal(w.now, 'Chance Rain Showers');
+  assert.deepEqual(w.days, [{name: 'This Afternoon', hi: 83, lo: 70, short: 'Chance Rain Showers', pop: 39}, {name: 'Saturday', hi: 79, lo: 71, short: 'Showers', pop: 0}]);
+  assert.deepEqual(w.hours, [{t: '2026-12-04T15:00:00-06:00', temp: 82, short: 'Chance Rain Showers', pop: 32}]);
+  assert.deepEqual(w.alerts, ['Flood Watch']);
+  const night = nwsWeather({forecast: {properties: {periods: [period('Tonight', false, 70, 'Fog', 5), period('Saturday', true, 79, 'Sunny', 0)]}}, hourly, obs: null, alerts: null});
+  assert.deepEqual(night.days[0], {name: 'Tonight', hi: null, lo: 70, short: 'Fog', pop: 5}, 'an evening forecast starts with tonight');
+  assert.deepEqual([night.temp, night.humidity, night.wind], [82, 85, '0 mph'], 'no station reading: the hourly forecast fills in');
+  assert.throws(() => nwsWeather({forecast: {}, hourly: {}}), /empty/);
+});
+
+test('Houston market: Massive snapshot, holdings and the regular-session sparkline', () => {
+  assert.deepEqual(holdingsOf(['ibit', 'AAPL', 'AAPL', 'bad ticker!', 7]), {symbols: ['IBIT', 'AAPL'], asOf: ''});
+  assert.deepEqual(holdingsOf({positions: [{sym: 'NVDA'}, {symbol: 'PWR'}], positions_as_of: 'Nov 12 export'}), {symbols: ['NVDA', 'PWR'], asOf: 'Nov 12 export'});
+  assert.deepEqual(holdingsOf(null), {symbols: [], asOf: ''});
+  // 14:30Z is 9:30 in New York in December; 21:00Z is the 4:00 close (left out).
+  const at = s => Date.parse(`2026-12-04T${s}:00Z`);
+  const bars = [{t: Date.parse('2026-12-03T20:55:00Z'), c: 1}, {t: at('14:25'), c: 2}, {t: at('14:30'), c: 3}, {t: at('14:35'), c: 4}, {t: at('20:55'), c: 5}, {t: at('21:00'), c: 6}];
+  assert.deepEqual(sessionSpark(bars), {day: '2026-12-04', c: [3, 4, 5], t: [at('14:30'), at('14:35'), at('20:55')]});
+  assert.equal(sessionSpark([]), null);
+  const snap = {tickers: [
+    {ticker: 'SPY', todaysChangePerc: -1.65, lastTrade: {p: 727.12}, prevDay: {c: 739.3}},
+    {ticker: 'QQQ', lastTrade: {p: 0}, min: {c: 0}, day: {c: 652.92}, prevDay: {c: 672.16}},
+    {ticker: 'IBIT', todaysChangePerc: -7.65, lastTrade: {p: 27.4}}]};
+  const m = marketBoard(snap, {SPY: {day: '2026-12-04', c: [1, 2], t: [1, 2]}, IBIT: null}, {symbols: ['IBIT', 'NOPE'], asOf: 'Nov 12 export'}, Date.parse('2026-12-04T21:24:02Z'));
+  assert.deepEqual(m.indices.map(i => i.sym), ['SPY', 'QQQ']);
+  assert.equal(m.indices[1].px, 652.92); assert.ok(Math.abs(m.indices[1].pct - (652.92 / 672.16 - 1) * 100) < 1e-9, 'change worked out from the previous close');
+  assert.deepEqual(m.positions, [{sym: 'IBIT', px: 27.4, pct: -7.65}]);
+  assert.deepEqual(Object.keys(m.spark), ['SPY']);
+  assert.equal(m.positions_as_of, 'Nov 12 export'); assert.equal(m.delayed, true); assert.equal(m.updated, '2026-12-04T21:24:02.000Z');
+  assert.throws(() => marketBoard({tickers: []}, {}, {symbols: [], asOf: ''}), /no index quotes/);
+});
+
+const espnEvent = (id, date, state, us, them, {detail = 'Final', home = true, winner = null, opp = 'Suns'} = {}) => ({id, date, competitions: [{
+  status: {type: {state, shortDetail: detail}, displayClock: '4:12', period: 3},
+  broadcasts: [{media: {shortName: 'ESPN'}}],
+  competitors: [
+    {homeAway: home ? 'home' : 'away', team: {id: '10', abbreviation: 'HOU', shortDisplayName: 'Rockets'}, score: us == null ? undefined : {value: us, displayValue: String(us)}, winner: winner === true},
+    {homeAway: home ? 'away' : 'home', team: {id: '21', abbreviation: 'PHX', shortDisplayName: opp, logos: [{href: 'https://a.espncdn.com/i/teamlogos/nba/500/phx.png'}]}, score: them == null ? undefined : String(them), winner: winner === false}]}]});
+
+test('Houston sports: team schedules, today\'s live game, last and next', () => {
+  const rockets = HOUSTON_TEAMS.find(t => t.name === 'Rockets');
+  const e = eventOf(espnEvent('1', '2026-12-02T01:30Z', 'post', 119, 114, {winner: true}), '10');
+  assert.deepEqual(e, {id: '1', date: '2026-12-02T01:30Z', state: 'post', detail: 'Final', home: true, opp: 'Suns', opp_abbr: 'PHX', opp_logo: 'https://a.espncdn.com/i/teamlogos/nba/500/phx.png', us: '119', them: '114', won: true, clock: '4:12', period: 3, broadcast: 'ESPN'});
+  assert.equal(eventOf(espnEvent('1', '2026-12-02T01:30Z', 'pre', null, null), '99'), null, 'not this team\'s game');
+  const raw = {team: {recordSummary: '17-5', logo: 'https://a.espncdn.com/i/teamlogos/nba/500/hou.png'}, events: [
+    espnEvent('1', '2026-12-02T01:30Z', 'post', 119, 114, {winner: true}),
+    espnEvent('2', '2026-12-05T01:00Z', 'pre', null, null, {detail: '12/4 - 7:00 PM CST'}),
+    espnEvent('3', '2026-12-06T20:30Z', 'pre', null, null)]};
+  const sched = teamSchedule(raw, '10');
+  assert.equal(sched.record, '17-5'); assert.equal(sched.events.length, 3);
+  // Friday Dec 4, 3:23 PM in Houston: the 7 PM game is today's.
+  const now = Date.parse('2026-12-04T21:23:00Z');
+  let t = teamLine(rockets, sched, {now});
+  assert.equal(t.status, 'today'); assert.equal(t.today.id, '2'); assert.equal(t.last.id, '1'); assert.equal(t.next.id, '2');
+  // During the game, the scoreboard's live score replaces the schedule's.
+  const live = eventOf(espnEvent('2', '2026-12-05T01:00Z', 'in', 87, 81, {detail: '4:12 - 3rd'}), '10');
+  t = teamLine(rockets, sched, {now: Date.parse('2026-12-05T02:30Z'), live});
+  assert.equal(t.status, 'live'); assert.deepEqual([t.today.us, t.today.them, t.today.detail], ['87', '81', '4:12 - 3rd']); assert.equal(t.next.id, '3');
+  const fin = eventOf(espnEvent('2', '2026-12-05T01:00Z', 'post', 101, 99, {winner: true}), '10');
+  t = teamLine(rockets, sched, {now: Date.parse('2026-12-05T04:00Z'), live: fin});
+  assert.equal(t.status, 'final'); assert.equal(t.last.id, '2'); assert.equal(t.last.won, true);
+  const off = teamLine(HOUSTON_TEAMS.find(x => x.name === 'Dash'), {record: null, logo: null, events: [eventOf(espnEvent('9', '2026-11-01T22:00Z', 'post', 0, 2, {winner: false}), '10')]}, {now});
+  assert.equal(off.status, 'offseason'); assert.equal(off.logo, 'https://a.espncdn.com/i/teamlogos/soccer/500/17346.png');
+  const order = sortTeams([off, {name: 'Texans', status: 'upcoming', next: {date: '2026-12-07T01:20Z'}}, {name: 'Rockets', status: 'upcoming', next: {date: '2026-12-06T20:30Z'}}, {name: 'Astros', status: 'live', today: {date: '2026-12-04T20:00Z'}}]);
+  assert.deepEqual(order.map(x => x.name), ['Astros', 'Rockets', 'Texans', 'Dash']);
+});
+
+test('Houston sports: the Astros\' last result from the MLB Stats API', () => {
+  const g = (date, state, gameType, homeId, hs, as, {series = 'Regular Season', detailed = 'Final'} = {}) => ({gameDate: date, gameType, seriesDescription: series, status: {abstractGameState: state, detailedState: detailed},
+    teams: {home: {team: {id: homeId, teamName: homeId === 117 ? 'Astros' : 'White Sox'}, score: hs, isWinner: hs > as}, away: {team: {id: homeId === 117 ? 145 : 117, teamName: homeId === 117 ? 'White Sox' : 'Astros'}, score: as, isWinner: as > hs}}});
+  const raw = {dates: [{games: [g('2026-09-28T19:10:00Z', 'Final', 'R', 145, 2, 5)]}, {games: [g('2026-09-30T21:00:00Z', 'Final', 'F', 117, 3, 7, {series: 'AL Wild Card Series'})]}, {games: [g('2026-10-01T21:00:00Z', 'Final', 'F', 117, 0, 0, {detailed: 'Postponed'})]}]};
+  assert.deepEqual(mlbLast(raw), {date: '2026-09-30T21:00:00Z', state: 'post', detail: 'Final · Wild Card', home: true, opp: 'White Sox', us: 3, them: 7, won: false});
+  assert.equal(mlbLast({dates: []}), null);
+});
+
+test('Houston GK Daily: latest episodes from the RSS feed', () => {
+  const item = (title, date, dur) => `<item><title><![CDATA[${title}]]></title><pubDate>${date}</pubDate><itunes:duration>${dur}</itunes:duration></item>`;
+  const xml = `<rss><channel><title>GK Daily</title>${item('GK Daily — Morning — Fri Dec 04, 2026', 'Fri, 04 Dec 2026 12:06:20 GMT', '00:12:58')}${item('GK Daily Special Edition: Cocoa &amp; Copper', 'Fri, 04 Dec 2026 11:21:28 GMT', '829')}${item('Old one', 'Mon, 01 Dec 2025 10:00:00 GMT', '60')}${item('Older', 'Mon, 01 Dec 2025 09:00:00 GMT', '60')}${item('Oldest', 'Mon, 01 Dec 2025 08:00:00 GMT', '60')}</channel></rss>`;
+  const g = gkEpisodes(xml);
+  assert.equal(g.episodes.length, 4);
+  assert.deepEqual(g.episodes[0], {title: 'Morning — Fri Dec 04, 2026', special: false, pub: '2026-12-04T12:06:20.000Z', dur: '00:12:58'});
+  assert.deepEqual(g.episodes[1], {title: 'Cocoa & Copper', special: true, pub: '2026-12-04T11:21:28.000Z', dur: '00:13:49'});
+  assert.throws(() => gkEpisodes('<rss></rss>'), /no episodes/);
+});
+
+test('Houston calendar push: payload checks', () => {
+  const ok = validateCalendar({events: [{title: ' Clinic\n', start: '2026-12-04T13:00:00-06:00', end: '2026-12-04T17:00:00-06:00', location: 'Clear Lake'}, {summary: 'Drill', start: '2026-12-04T07:30:00-06:00'}], tz: 'America/Chicago', updated: '2026-12-04T15:06:15-06:00'});
+  assert.deepEqual(ok, {events: [{title: 'Drill', start: '2026-12-04T07:30:00-06:00', end: '2026-12-04T07:30:00-06:00', location: ''}, {title: 'Clinic', start: '2026-12-04T13:00:00-06:00', end: '2026-12-04T17:00:00-06:00', location: 'Clear Lake'}], tz: 'America/Chicago', updated: '2026-12-04T15:06:15-06:00'});
+  for (const [bad, why] of [[[], /object/], [{}, /list/], [{events: [{start: '2026-12-04T07:30:00Z'}]}, /title/], [{events: [{title: 'x', start: 'soon'}]}, /start/],
+    [{events: [{title: 'x', start: '2026-12-04T09:00:00Z', end: '2026-12-04T08:00:00Z'}]}, /ends before/], [{events: Array(201).fill({title: 'x', start: '2026-12-04T09:00:00Z'})}, /Too many/]]) assert.throws(() => validateCalendar(bad), why);
+  assert.equal(validateCalendar({events: [], tz: '../../etc'}).tz, 'America/Chicago');
+});
+
+test('Houston secrets file: KEY=value lines', () => {
+  assert.deepEqual(parseEnv('# keys\nMASSIVE_API_KEY=abc123\nexport PUSH_TOKEN="tok en"\nNWS_CONTACT=me@example.com # contact\nbad line\n'), {MASSIVE_API_KEY: 'abc123', PUSH_TOKEN: 'tok en', NWS_CONTACT: 'me@example.com'});
+});
+
+test('Houston page, images and panels are served; each panel stands alone', () => withServer(async base => {
+  const page = await fetch(`${base}/houston`);
+  assert.equal(page.status, 200); assert.match(await page.text(), /\/api\/houston\/all/);
+  const img = await fetch(`${base}/houston-assets/houston-dusk.jpg`);
+  assert.equal(img.status, 200); assert.equal(img.headers.get('content-type'), 'image/jpeg');
+  assert.equal((await fetch(`${base}/houston-assets/..%2Fhouston.html`)).status, 404);
+  const all = await (await fetch(`${base}/api/houston/all`)).json();
+  assert.deepEqual(Object.keys(all).sort(), ['calendar', 'gkdaily', 'home', 'market', 'sports', 'tesla', 'weather']);
+  for (const k of ['weather', 'market', 'sports', 'gkdaily']) assert.equal(all[k].ok, false, `${k}: no network under tests, reported, not thrown`);
+  assert.equal(all.tesla.ok, true); assert.equal(all.tesla.data, null);
+  assert.equal((await fetch(`${base}/api/houston/nope`)).status, 404);
+}));
+
+test('Houston calendar push needs the token, then shows on the calendar card', () => withServer(async base => {
+  const url = `${base}/api/push/calendar`, body = {events: [{title: 'Clinic', start: '2026-12-04T13:00:00-06:00', end: '2026-12-04T17:00:00-06:00'}], tz: 'America/Chicago'};
+  delete process.env.PUSH_TOKEN;
+  assert.equal((await post(url, body, {'X-Push-Token': 'anything'})).status, 401, 'no token set up: nothing gets in');
+  process.env.PUSH_TOKEN = 'test-token-123';
+  try {
+    assert.equal((await post(url, body)).status, 401);
+    assert.equal((await post(url, body, {'X-Push-Token': 'wrong'})).status, 401);
+    assert.equal((await fetch(url)).status, 405);
+    assert.equal((await post(url, body, {'X-Push-Token': 'test-token-123', Origin: 'http://evil.example'})).status, 403, 'not from another site\'s page');
+    assert.equal((await post(url, {events: 'no'}, {'X-Push-Token': 'test-token-123'})).status, 400);
+    assert.equal((await post(url, '{oops', {'X-Push-Token': 'test-token-123'})).status, 400);
+    const r = await post(url, body, {'X-Push-Token': 'test-token-123'});
+    assert.equal(r.status, 200); assert.equal((await r.json()).events, 1);
+    const cal = await (await fetch(`${base}/api/houston/calendar`)).json();
+    assert.equal(cal.ok, true); assert.equal(cal.data.events[0].title, 'Clinic');
+    assert.equal((await post(`${base}/api/push/tesla`, {battery: 80}, {'X-Push-Token': 'test-token-123'})).status, 200);
+    assert.equal((await (await fetch(`${base}/api/houston/tesla`)).json()).data.battery, 80);
+    assert.equal((await post(`${base}/api/push/garage`, {}, {'X-Push-Token': 'test-token-123'})).status, 404);
+  } finally { delete process.env.PUSH_TOKEN; }
+}));
+
+test('Houston arrow pad: the remote\'s keys reach the page', () => withServer(async base => {
+  const start = await (await fetch(`${base}/api/houston/input`)).json();
+  assert.deepEqual(start.keys, [], 'a page starts from now, not from old presses');
+  assert.equal((await post(`${base}/api/houston/key`, {key: 'right'}, {Origin: 'http://evil.example'})).status, 403);
+  assert.equal((await post(`${base}/api/houston/key`, {key: 'jump'})).status, 400);
+  const waiting = fetch(`${base}/api/houston/input?v=${start.v}&wait=1`).then(r => r.json());
+  await new Promise(r => setTimeout(r, 50));
+  assert.equal((await post(`${base}/api/houston/key`, {key: 'right'})).status, 200);
+  await post(`${base}/api/houston/key`, {key: 'ok'});
+  const got = await waiting;
+  assert.deepEqual(got.keys, ['right'], 'a waiting page is woken by the first press');
+  assert.deepEqual((await (await fetch(`${base}/api/houston/input?v=${got.v}`)).json()).keys, ['ok']);
+}));
+
+test('Houston mode: remembers the mode it replaced and can go back by itself', () => withServer(async base => {
+  const wall = async body => { const r = await post(`${base}/api/wall`, body); return {status: r.status, ...(await r.json())}; };
+  assert.equal((await wall({mode: 'grid'})).status, 200);
+  let r = await wall({mode: 'houston', minutes: 30});
+  assert.equal(r.state.mode, 'houston'); assert.equal(r.state.houstonPrev, 'grid');
+  const until = Date.parse(r.state.houstonUntil);
+  assert.ok(Math.abs(until - Date.now() - 30 * 60e3) < 60e3);
+  assert.equal(houstonReturn(r.state, until - 1000), null, 'not yet');
+  assert.equal(houstonReturn(r.state, until + 1000), 'grid', 'then back to Game day');
+  assert.equal(houstonReturn({...r.state, houstonPrev: 'houston'}, until + 1000), 'sportsboard');
+  assert.equal(houstonReturn({...r.state, houstonUntil: null}, until + 1000), null, 'no timer: stays');
+  r = await wall({mode: 'houston'});
+  assert.equal(r.state.houstonPrev, 'grid', 'tapping Houston again keeps the mode to go back to');
+  assert.equal((await wall({minutes: 0})).state.houstonUntil, null);
+  assert.equal((await wall({minutes: 1000})).status, 400);
+  assert.equal((await wall({minutes: 1.5})).status, 400);
+  r = await wall({mode: 'sportsboard'});
+  assert.equal(r.state.mode, 'sportsboard'); assert.equal(r.state.houstonUntil, null);
+  assert.equal((await wall({minutes: 30})).status, 400, 'minutes only with the Houston view');
+  assert.equal((await wall({mode: 'off'})).status, 200);
+}));

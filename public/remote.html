@@ -6,7 +6,7 @@
 <header class="rhead"><a href="/" class="back">← Board</a><h1>TV WALL</h1><span id="status" role="status">Connecting…</span></header>
 <main>
   <nav class="modes" id="modes" aria-label="TV mode">
-    <button data-mode="grid">Game day</button><button data-mode="sportsboard">Scoreboard</button><button data-mode="election" hidden>🗳 Election</button><button data-mode="calm">Calm</button><button data-mode="off">Off</button>
+    <button data-mode="grid">Game day</button><button data-mode="sportsboard">Scoreboard</button><button data-mode="election" hidden>🗳 Election</button><button data-mode="calm">Calm</button><button data-mode="off">Off</button><button data-mode="houston">🌆 Houston</button>
   </nav>
   <label class="switch top-switch"><input type="checkbox" id="clean"><span>Clean screen <small>(hide Dock, menu bar &amp; title bars)</small></span></label>
   <div id="screen-wrap" hidden>
@@ -85,6 +85,18 @@
   <section id="election-panel" class="panel">
     <button class="big-toggle" data-mode="sportsboard">🏟 Back to the scoreboard</button>
     <p class="hint" id="election-hint"></p></section>
+  <section id="houston-panel" class="panel">
+    <button class="big-toggle" id="houston-back">↩ Back</button>
+    <h2>Move around</h2>
+    <div class="dpad" id="dpad">
+      <span></span><button data-key="up" aria-label="Up">▲</button><span></span>
+      <button data-key="left" aria-label="Left">◀</button><button data-key="ok">OK</button><button data-key="right" aria-label="Right">▶</button>
+      <button data-key="back">Back</button><button data-key="down" aria-label="Down">▼</button><span></span>
+    </div>
+    <p class="hint">Arrows move between cards, OK opens one full screen and Back closes it. Left alone for 5 minutes, it fades to the skyline and clock, and from 11 PM to 6 AM it stays that way.</p>
+    <h2>Go back by itself <small id="houston-until"></small></h2>
+    <div class="seg seg4" id="houston-timer"><button data-min="0">Stay</button><button data-min="30">30 min</button><button data-min="60">1 hr</button><button data-min="120">2 hr</button></div>
+  </section>
   <section id="off-panel" class="panel"><p class="hint">Wall windows are closed. Pick a mode to start.</p></section>
 
   <section id="tools">

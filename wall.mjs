@@ -130,6 +130,8 @@ const defaultState = () => ({
   audio: null,
   solo: null,
   calm: {pinned: null, clock: true, sound: false, names: false},
+  houstonPrev: null, // the mode the Houston view replaced, to go back to
+  houstonUntil: null, // when the Houston view goes back by itself (ISO), or null
   windows: {},
   windowUrls: {},
   warnings: [],
@@ -256,6 +258,8 @@ export async function initWall({port, games}) {
     if (isObj(saved.cleanPrev) && typeof saved.cleanPrev.dock === 'boolean') state.cleanPrev = saved.cleanPrev;
     state.updated = saved.updated || null;
     state.gridSince = saved.gridSince || null;
+    if (MODES.includes(saved.houstonPrev) && saved.houstonPrev !== 'houston') state.houstonPrev = saved.houstonPrev;
+    if (state.mode === 'houston' && Number.isFinite(Date.parse(saved.houstonUntil))) state.houstonUntil = saved.houstonUntil;
   }
   // Nothing to recover when the wall is off with no windows and no hidden Dock to restore;
   // don't launch or focus Chrome at every login for no reason.
@@ -630,9 +634,10 @@ function desiredWindows(area) {
     const show = electionOn() && state.panel !== 'scores' ? `?show=${state.panel}` : ''; // election results in the panel
     if (plan.scores) want.push({key: 'sidebar', url: `${base}/sidebar${show}`, rect: plan.scores});
     visibleSlots().forEach((s, i) => want.push({key: `slot:${s.uid}`, slot: s, url: resolveUrl(serviceUrl(s)), rect: state.solo === s.uid ? plan.canvas : plan.tiles[i]}));
-  } else if (state.mode === 'sportsboard' || state.mode === 'election') {
-    // One window for both, so switching between scores and election results is quick.
-    want.push({key: 'main', url: state.mode === 'election' && electionOn() ? config.election.url : `${base}/?tv=1`, rect: area});
+  } else if (state.mode === 'sportsboard' || state.mode === 'election' || state.mode === 'houston') {
+    // One window for all three, so switching between them is quick, and the Houston page
+    // stays in a visible wall window, where Chrome never throttles it.
+    want.push({key: 'main', url: state.mode === 'houston' ? `${base}/houston` : state.mode === 'election' && electionOn() ? config.election.url : `${base}/?tv=1`, rect: area});
   } else if (state.mode === 'calm') {
     want.push({key: 'calm', url: `${base}/calm`, rect: area});
   }
@@ -854,6 +859,22 @@ async function electionTick() {
   } finally { electionBusy = false; }
 }
 setInterval(() => { electionTick().catch(() => {}); }, 30000).unref?.();
+
+// The Houston view's optional timer: back to the mode it replaced once `minutes` are up.
+export function houstonReturn(st, now = Date.now()) {
+  if (st.mode !== 'houston' || !st.houstonUntil || now < Date.parse(st.houstonUntil)) return null;
+  const prev = st.houstonPrev;
+  return MODES.includes(prev) && prev !== 'houston' && (prev !== 'election' || electionOn()) ? prev : 'sportsboard';
+}
+setInterval(() => {
+  if (!houstonReturn(state)) return;
+  exclusive(async () => {
+    const back = houstonReturn(state);
+    if (!back) return;
+    state = buildCandidate({mode: back});
+    await applyNow().catch(async e => { state.warnings = [`The TV couldn't be updated: ${e.message}`]; await saveState(); });
+  }).catch(e => console.error(`Houston timer: ${e.message}`));
+}, 15000).unref?.();
 
 // Election results for the scores panel: the races the tracker's results table shows, from
 // its own data files (checked at most once a minute), with live counts from civicAPI laid
@@ -1113,6 +1134,13 @@ const bad = (m, status) => { throw new BadRequest(m, status); };
 const MAX_SLOTS = 4;
 const GAME_LEAGUES = {NFL: 1, NCAAF: 1, MLB: 1, NBA: 1, NHL: 1};
 const privateIp = ip => /^(::1|127\.|::ffff:127\.|10\.|::ffff:10\.|192\.168\.|::ffff:192\.168\.|172\.(1[6-9]|2\d|3[01])\.|::ffff:172\.(1[6-9]|2\d|3[01])\.|fe80:|fc|fd|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/i.test(ip || '');
+// Changes only from the home network, and only from pages served by this server.
+export function localWrite(req) {
+  const origin = req.headers.origin;
+  let sameOrigin = !origin;
+  if (origin) { try { sameOrigin = new URL(origin).host === req.headers.host; } catch { sameOrigin = false; } }
+  return privateIp(req.socket.remoteAddress) && sameOrigin;
+}
 const publicState = () => { const {windows, windowUrls, windowOrigins, cleanPrev, ...rest} = state; return rest; };
 function send(res, code, body) { res.writeHead(code, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}); res.end(JSON.stringify(body)); }
 async function readBody(req) {
@@ -1127,8 +1155,8 @@ const validUrl = u => { try { const x = new URL(u); return ['http:', 'https:'].i
 
 // Build the complete next state from a change request without touching the live
 // state. Anything invalid throws, so a rejected request changes nothing.
-const PATCH_KEYS = new Set(['mode', 'layout', 'sidebar', 'panel', 'clean', 'display', 'slots', 'audio', 'solo', 'calm']);
-const MODES = ['off', 'grid', 'sportsboard', 'calm', 'election'];
+const PATCH_KEYS = new Set(['mode', 'layout', 'sidebar', 'panel', 'clean', 'display', 'slots', 'audio', 'solo', 'calm', 'minutes']);
+const MODES = ['off', 'grid', 'sportsboard', 'calm', 'election', 'houston'];
 function buildCandidate(p, from = state) {
   if (!isObj(p)) bad('Expected a JSON object');
   for (const k of Object.keys(p)) if (!PATCH_KEYS.has(k)) bad(`Unknown setting: ${k}`);
@@ -1137,7 +1165,17 @@ function buildCandidate(p, from = state) {
     if (!MODES.includes(p.mode)) bad('Bad mode');
     if (p.mode === 'election' && !electionOn()) bad('Election results are only offered on election night.');
     if (p.mode === 'grid' && from.mode !== 'grid') next.gridSince = new Date().toISOString();
+    // The Houston view remembers the mode it replaced, to go back to it (by hand or after
+    // `minutes`); any other mode ends its timer.
+    if (p.mode === 'houston' && from.mode !== 'houston') next.houstonPrev = from.mode;
+    if (p.mode !== 'houston') next.houstonUntil = null;
     next.mode = p.mode;
+  }
+  if (p.minutes !== undefined) {
+    if (next.mode !== 'houston') bad('minutes goes with the Houston view');
+    if (p.minutes === null || p.minutes === 0) next.houstonUntil = null;
+    else if (!Number.isInteger(p.minutes) || p.minutes < 1 || p.minutes > 720) bad('minutes must be a whole number from 1 to 720');
+    else next.houstonUntil = new Date(Date.now() + p.minutes * 60e3).toISOString();
   }
   if (p.layout !== undefined) { if (typeof p.layout !== 'string' || !Object.hasOwn(LAYOUTS, p.layout)) bad('Bad layout'); next.layout = p.layout; }
   for (const k of ['sidebar', 'clean']) if (p[k] !== undefined) { if (typeof p[k] !== 'boolean') bad(`${k} must be true or false`); next[k] = p[k]; }
@@ -1199,11 +1237,7 @@ export async function handleWall(req, res, url, port) {
     const allowed = p === '/api/wall' ? ['GET', 'POST'] : getOnly ? ['GET', 'HEAD'] : ['POST'];
     if (!allowed.includes(req.method)) { res.setHeader('Allow', allowed.join(', ')); send(res, 405, {error: 'Method not allowed'}); return true; }
     if (req.method === 'POST') {
-      // Changes only from the home network, and only from pages served by this server.
-      const origin = req.headers.origin;
-      let sameOrigin = !origin;
-      if (origin) { try { sameOrigin = new URL(origin).host === req.headers.host; } catch { sameOrigin = false; } }
-      if (!privateIp(req.socket.remoteAddress) || !sameOrigin) { send(res, 403, {error: 'Forbidden'}); return true; }
+      if (!localWrite(req)) { send(res, 403, {error: 'Forbidden'}); return true; }
     }
     if (p === '/api/wall' && req.method === 'GET') {
       send(res, 200, {odds: {...config.odds, screens: oddsStatus}, state: publicState(), soundHelper: helperActive(), helperVersion, canRestart: underService(), started: BOOT, calmTimes: calmInfo(), calmBroken: brokenList(), calmStuck: stuckNow(), election: electionOn() ? {name: config.election.name, url: config.election.url} : null, services: allServices(), channels: config.channels, scenes: config.scenes, layouts: LAYOUTS, scene: sceneNow(), remoteUrls: lanAddresses(port), aerialCount: (await aerials()).length,

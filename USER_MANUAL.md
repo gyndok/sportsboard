@@ -5,6 +5,7 @@ Sportsboard turns a Mac connected to a TV into a sports wall you control from yo
 - **Game day:** up to four live games at once (YouTube TV, Peacock, Paramount+, Prime Video, Apple TV or any link), with sound from the one you pick.
 - **Scoreboard:** every game today on a Las Vegas sportsbook-style board, with scores, spreads, totals and moneylines.
 - **Calm:** Apple's aerial screensaver videos, a fireplace or any YouTube scene, rotating through the day.
+- **Houston:** a glance board over the Houston skyline: a big clock, the weather, the markets, every Houston team, today's calendar and the latest GK Daily.
 
 Everything runs on your own Mac. There are no accounts or sign-ups, and nothing to pay for beyond the streaming services you already have.
 
@@ -18,9 +19,10 @@ Everything runs on your own Mac. There are no accounts or sign-ups, and nothing 
 6. [Game day](#6-game-day)
 7. [Reading the scoreboard](#7-reading-the-scoreboard)
 8. [Calm](#8-calm)
-9. [Updates](#9-updates)
-10. [Troubleshooting](#10-troubleshooting)
-11. [Uninstalling](#11-uninstalling)
+9. [Houston view](#9-houston-view)
+10. [Updates](#10-updates)
+11. [Troubleshooting](#11-troubleshooting)
+12. [Uninstalling](#12-uninstalling)
 
 ---
 
@@ -163,6 +165,7 @@ At the top of the remote:
 | **Scoreboard** | Shows the sportsbook board full screen. |
 | **Calm** | Shows relaxing scenery. |
 | **Off** | Closes the TV windows and gives you your normal desktop back. |
+| **🌆 Houston** | Shows the Houston view full screen: clock, weather, markets, Houston teams, calendar and GK Daily. **↩ Back** returns to whatever was on before. See [section 9](#9-houston-view). |
 | **🗳 Election** | Election night only (through Nov 4, 2026): shows the 2026 Midterm Tracker's Election night tab full screen instead of the scores. It's sized for the TV, scrolls slowly from top to bottom, and reloads every 5 minutes to pick up new results (the tracker itself updates its results hourly from 6 PM CT). Switch back and forth from the Scoreboard panel. In Game day, any screen can show it too: pick **Election results** in that screen's menu, or put the races in the panel beside the games with **Scores / Both / 🗳 Election** under **Scores panel** (the Senate count, then races counting, called, and still to close). The panel's numbers are live: while it shows the races, Sportsboard checks [civicAPI](https://civicapi.org) every couple of minutes for each race's count, % reporting and calls, and the bottom line reads **Live counts: civicAPI** with the time of the last check. civicAPI is free but slow and busy on election night (about half its answers fail); the panel keeps its last numbers, or the tracker's, and the bottom line says **civicAPI busy, retrying** while it keeps asking every 30 seconds. The buttons disappear after the election. |
 | **Clean screen** | Hides the Dock, menu bar and window title bars, and moves the mouse pointer to the edge of the screen. Turning it off, or choosing **Off**, puts your Dock and menu bar back the way they were. |
 | **TV screen** | Only shown when the Mac has more than one screen. Tap the one that should show the wall. When the wall is on a second screen, you can keep working on the main one: Clean screen leaves your Dock, menu bar and mouse alone there, and the wall doesn't pull Chrome in front of what you're doing. |
@@ -322,18 +325,60 @@ Some YouTube videos can't play in Calm: their owner only allows them on youtube.
 
 ---
 
-## 9. Updates
+## 9. Houston view
+
+A glance board for the TV: a big clock and, on frosted-glass cards over a photo of the Houston skyline at dusk, the weather, the markets, every Houston team, today's calendar and the latest GK Daily. It's the Tower's Command Center, now built into Sportsboard, so it needs no separate Chrome window.
+
+**Turning it on and off.** Tap **🌆 Houston** on the remote. **↩ Back to …** returns to whatever was on before (Game day, the scoreboard, Calm, or Off). Under **Go back by itself**, pick **30 min**, **1 hr** or **2 hr** to have it go back on its own, or **Stay**.
+
+**Moving around.** Use the arrow pad on the remote, or the arrow keys on a keyboard plugged into the Mac:
+
+- **Arrows** move between the cards and the buttons along the bottom.
+- **OK** opens a card full screen with more detail, such as the hourly and 7-day forecast, every holding, each team's last and next game, all of today's events and the last four episodes.
+- **Back** closes it. A card also closes by itself after 90 seconds.
+
+**Screensaver.** Left alone for 5 minutes, the cards fade away to just the skyline and the clock, then come back a minute later. From 11 PM to 6 AM it stays on the skyline and clock.
+
+| Card | Shows | Updated |
+|---|---|---|
+| **Houston** (weather) | Now, today's high and low, humidity and the next 4 days, from the National Weather Service. OK adds the next 12 hours, 7 days and any alerts. | Every 10 minutes |
+| **Markets** | SPY with today's chart, then QQQ, DIA, IWM and your own tickers, from Massive. 15-minute delayed. | Every minute |
+| **Houston Sports** | Texans, Rockets, Astros, Dynamo, Dash and Gamblers: who's playing today, then each team's next game, or its last result in the off-season. During a game, a big live score and a glowing pill at the top. | Every 20 seconds during a game, otherwise every minute |
+| **Today · Google Calendar** | Today's events (past ones dimmed) and tomorrow's first. Your assistant sends these every 30 minutes, 6 AM to 10 PM. | When it's sent |
+| **GK Daily** | The newest episode and the latest Special Edition. | Every 15 minutes |
+| **Tesla Model 3**, **Home** | Placeholders until they're connected. | |
+
+Each card has a dot: **green** means fresh. **Red** means that source isn't answering right now; the card keeps showing the last thing it got and catches up when the source is back.
+
+### Setting it up (once)
+
+Four small files in the `sportsboard` folder hold your own details. They stay on the Mac and are never uploaded to GitHub.
+
+1. **`.env`**: your keys, one per line:
+   ```
+   MASSIVE_API_KEY=your Massive key (for the Markets card)
+   PUSH_TOKEN=the secret your assistant sends with the calendar
+   NWS_CONTACT=your email (the Weather Service asks apps for a contact)
+   ```
+   Sportsboard picks up changes within a minute; no restart needed. Without a Massive key, the Markets card says it isn't connected.
+2. **`holdings.json`**: the tickers for the Markets card, for example `{"as_of": "Nov 12 export", "symbols": ["IBIT", "AAPL", "NVDA"]}`.
+3. **Calendar:** your assistant sends today's events to `http://<this Mac's Tailscale address>:8788/api/push/calendar`, with the `X-Push-Token` header set to the same `PUSH_TOKEN`. Anything without the right token is turned away. Sportsboard saves the latest events in `pushed.json`.
+4. `houston-cache.json` is written by Sportsboard itself: the last good data of each card, so the board isn't blank after a restart.
+
+---
+
+## 10. Updates
 
 - **Installed with git (Option A):** each time Sportsboard starts, it checks GitHub for a new version, at most once an hour. It installs the update only if the update's built-in tests pass on your Mac; otherwise it stays on the version you have.
 - **To update right now:** tap **⟳ Update & restart** under **Fix-its** on the remote, or double-click **`Restart Sportsboard.command`** on the Mac. Both update and restart Sportsboard.
 - **After an update:** if the Sound helper misbehaves, go to `chrome://extensions` and click **⟳** on the Sportsboard Sound card.
 - **Installed from a ZIP (Option B):** download a new ZIP and replace the folder's files. Keep your `wall-config.json`, which holds your channel presets and scenes. Then double-click `Restart Sportsboard.command`.
 
-Your settings live in `wall-config.json` (channels, scenes, schedule) and `wall-state.json` (what's on the TV). Updates never touch them.
+Your settings live in `wall-config.json` (channels, scenes, schedule) and `wall-state.json` (what's on the TV), and the Houston view's in `.env`, `holdings.json` and `pushed.json`. Updates never touch them.
 
 ---
 
-## 10. Troubleshooting
+## 11. Troubleshooting
 
 | Problem | Fix |
 |---|---|
@@ -357,7 +402,7 @@ Your settings live in `wall-config.json` (channels, scenes, schedule) and `wall-
 
 ---
 
-## 11. Uninstalling
+## 12. Uninstalling
 
 1. On the remote, choose **Off**. This closes the TV windows and restores your Dock and menu bar.
 2. Turn off autostart. In Terminal:

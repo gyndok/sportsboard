@@ -1,0 +1,344 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Houston • Sportsboard</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- Ported from the Tower's tv-dashboard (index.html). The 1920×1080 canvas (#stage) is scaled to fill the TV; data comes from /api/houston/* (houston.mjs). -->
+<style>
+:root{--cy:#3fe0ff;--cy2:#1fb6ff;--txt:#fff;--sub:#a9bedc;--dim:#7389ab;--neg:#ff5a6a;--pos:#45f0b0;--glass:rgba(16,28,58,.42);--line:rgba(255,255,255,.16);
+ --spring:cubic-bezier(.34,1.42,.64,1);--font:-apple-system,"SF Pro Display","SF Pro Text",Inter,"Helvetica Neue",Arial,sans-serif}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:#020611;color:var(--txt);font-family:var(--font);-webkit-font-smoothing:antialiased;cursor:none}
+body.mouse{cursor:default}
+#stage{position:fixed;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0}
+#bg{position:fixed;inset:0;background:url(/houston-assets/houston-dusk.jpg) center 62%/cover no-repeat;transform:scale(1.04);transition:transform 1.6s var(--spring),filter 1.2s}
+#bg:after{content:"";position:absolute;inset:0;background:
+ radial-gradient(900px 500px at 18% 8%,rgba(63,224,255,.16),transparent 60%),
+ radial-gradient(800px 600px at 85% 30%,rgba(31,120,255,.18),transparent 65%),
+ linear-gradient(180deg,rgba(2,8,24,.72) 0%,rgba(2,8,24,.35) 40%,rgba(2,8,24,.15) 62%,rgba(2,6,16,.55) 100%)}
+body.saver #bg{transform:scale(1.0)}
+/* ---------- dashboard ---------- */
+#dash{position:fixed;inset:0;padding:38px 56px}
+header{display:flex;justify-content:space-between;align-items:flex-start;height:120px}
+#clk{font-size:104px;font-weight:700;letter-spacing:-3px;line-height:.92;text-shadow:0 4px 30px rgba(0,0,0,.45)}
+#clk small{font-size:34px;font-weight:600;letter-spacing:0;margin-left:8px;color:var(--sub)}
+#dt{font-size:28px;font-weight:600;color:var(--sub);margin-top:10px;letter-spacing:.3px}
+#pills{display:flex;gap:12px;margin-top:6px}
+.pill{display:flex;align-items:center;gap:10px;height:50px;padding:0 20px;border-radius:25px;background:rgba(18,32,66,.5);border:1px solid var(--line);
+ backdrop-filter:blur(22px) saturate(160%);-webkit-backdrop-filter:blur(22px) saturate(160%);font-size:21px;font-weight:600;box-shadow:0 6px 24px rgba(0,0,0,.25)}
+.pill svg{width:22px;height:22px}
+.pill .d{width:10px;height:10px;border-radius:50%;background:var(--pos);box-shadow:0 0 12px var(--pos)}
+.pill.off{color:#ffb3ba}.pill.off .d{background:var(--neg);box-shadow:0 0 10px var(--neg)}
+.pill.live{background:rgba(10,70,90,.55);border-color:rgba(63,224,255,.6);box-shadow:0 0 26px rgba(63,224,255,.35)}
+.pill.live .d{background:var(--cy);box-shadow:0 0 14px var(--cy);animation:pulse 1.4s infinite}
+@keyframes pulse{50%{opacity:.35}}
+.grid{display:grid;gap:22px}
+#row1{grid-template-columns:1fr 1.25fr 1.25fr 1fr;height:350px;margin-top:22px}
+#row2{grid-template-columns:2fr 1.1fr 1fr;height:228px;margin-top:22px}
+#row3{position:absolute;left:56px;right:56px;bottom:34px;height:124px;grid-template-columns:1.35fr 1fr}
+.card{position:relative;border-radius:24px;background:linear-gradient(180deg,rgba(255,255,255,.09),rgba(255,255,255,.02) 40%),var(--glass);
+ border:1px solid var(--line);backdrop-filter:blur(26px) saturate(170%);-webkit-backdrop-filter:blur(26px) saturate(170%);
+ box-shadow:0 18px 50px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.14);padding:24px 28px;overflow:hidden;
+ transition:transform .45s var(--spring),box-shadow .4s,border-color .4s,opacity .5s}
+.card.focus{transform:scale(1.035);border-color:rgba(63,224,255,.75);box-shadow:0 0 0 1px rgba(63,224,255,.35),0 0 46px rgba(63,224,255,.32),0 22px 60px rgba(0,0,0,.45);z-index:2}
+.lab{font-size:16px;font-weight:700;letter-spacing:2.6px;text-transform:uppercase;color:var(--sub);display:flex;align-items:center;gap:10px}
+.lab .r{margin-left:auto;margin-right:18px;font-weight:600;letter-spacing:1.4px;color:var(--dim);font-size:14px}
+.sd{width:9px;height:9px;border-radius:50%;background:var(--pos);box-shadow:0 0 10px var(--pos);position:absolute;top:26px;right:24px}
+.sd.off{background:var(--neg);box-shadow:0 0 10px var(--neg)}.sd.cy{background:var(--cy);box-shadow:0 0 10px var(--cy)}
+.num{font-weight:800;letter-spacing:-2px;line-height:1}
+.sub{color:var(--sub)}.dim{color:var(--dim)}.neg{color:var(--neg)}.pos{color:var(--pos)}
+.chip{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:10px 14px}
+/* weather */
+.wtop{display:flex;align-items:center;gap:16px;margin-top:14px}
+.wtop svg.wi{width:70px;height:70px}
+.ring{position:relative;width:118px;height:118px;margin-left:auto}
+.ring svg{width:118px;height:118px;transform:rotate(-90deg);filter:drop-shadow(0 0 10px rgba(63,224,255,.65))}
+.ring div{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:30px;font-weight:800}
+.ring small{font-size:12px;letter-spacing:2px;color:var(--sub);font-weight:700}
+.fc4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;position:absolute;left:24px;right:24px;bottom:22px}
+.fc4 .chip{padding:8px 6px;text-align:center;font-size:15px;color:var(--sub)}
+.fc4 b{display:block;font-size:22px;color:#fff;font-weight:700;margin:2px 0}
+.fc4 svg{width:28px;height:28px;display:block;margin:2px auto}
+/* market */
+.mrow{display:flex;align-items:baseline;gap:14px;margin-top:12px}
+.delta{font-size:20px;font-weight:700;padding:4px 12px;border-radius:12px;background:rgba(255,90,106,.14)}
+.delta.up{background:rgba(69,240,176,.14)}
+#spark{position:absolute;left:0;right:0;top:150px;height:96px}
+.mini{position:absolute;left:24px;right:24px;bottom:20px;display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.mini .chip{padding:8px 10px;font-size:15px;color:var(--sub);font-weight:700;letter-spacing:1px}
+.mini b{display:block;font-size:19px;color:#fff;letter-spacing:0}
+/* sports */
+.trow{display:flex;align-items:center;gap:14px;height:52px;border-bottom:1px solid rgba(255,255,255,.07)}
+.trow:last-child{border:none}
+.trow img{width:36px;height:36px;object-fit:contain;filter:drop-shadow(0 2px 6px rgba(0,0,0,.5))}
+.trow .n{font-size:22px;font-weight:700;width:118px}.trow .n small{display:block;font-size:13px;color:var(--dim);font-weight:700;letter-spacing:1.5px}
+.trow .x{margin-left:auto;text-align:right;font-size:19px;font-weight:600}.trow .x small{display:block;font-size:14px;color:var(--dim);font-weight:600}
+.livebox{position:relative;display:flex;align-items:center;justify-content:space-between;margin:12px 0 8px;padding:12px 18px;border-radius:18px;background:rgba(63,224,255,.1);border:1px solid rgba(63,224,255,.45);box-shadow:0 0 30px rgba(63,224,255,.2)}
+.livebox img{width:58px;height:58px}.livebox .sc{font-size:58px;font-weight:800;letter-spacing:-1px}
+.livebox .mid{text-align:center;font-size:17px;font-weight:700;color:var(--cy);letter-spacing:1.5px}
+.livebox .mid small{display:block;font-size:14px;color:var(--sub);letter-spacing:1px;margin-top:4px}
+.empty{font-size:20px;font-weight:600;color:var(--sub);margin-top:18px;line-height:1.4}
+/* tesla */
+#c-tesla .car{position:absolute;right:-26px;bottom:14px;width:330px;filter:drop-shadow(0 14px 22px rgba(0,0,0,.6)) drop-shadow(0 0 26px rgba(63,224,255,.18));opacity:.92}
+#c-tesla .glow{position:absolute;right:-40px;bottom:-80px;width:420px;height:220px;background:radial-gradient(closest-side,rgba(63,224,255,.28),transparent);filter:blur(10px)}
+/* calendar */
+.evs{display:flex;gap:14px;margin-top:18px}
+.ev{flex:1;min-width:0}.ev .t{font-size:16px;font-weight:700;color:var(--cy);letter-spacing:1px}
+.ev .n{font-size:26px;font-weight:700;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ev .l{font-size:16px;color:var(--dim);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ev.past{opacity:.55}.ev.done .t:after{content:" · DONE";color:var(--dim)}
+.calsum{font-size:44px;font-weight:800;letter-spacing:-1px;margin-top:14px}
+/* gk */
+.art{width:96px;height:96px;border-radius:18px;flex:none;background:radial-gradient(circle at 30% 25%,#5ff0ff,#1a6bff 55%,#141c5c);display:flex;align-items:center;justify-content:center;font-weight:900;font-size:34px;letter-spacing:-1px;box-shadow:0 0 30px rgba(63,224,255,.35)}
+/* home */
+.hgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}
+.hgrid .chip{font-size:13px;color:var(--dim);font-weight:700;letter-spacing:1px;padding:6px 12px}
+.hgrid b{display:block;font-size:18px;color:#c8d5ea;letter-spacing:0}
+.offtag{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:800;letter-spacing:2px;color:#ffb3ba;padding:5px 12px;border-radius:10px;background:rgba(255,90,106,.13);border:1px solid rgba(255,90,106,.35)}
+.offtag:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--neg);box-shadow:0 0 8px var(--neg)}
+/* log */
+#log .ln{display:flex;gap:16px;font-size:18px;line-height:1.55;color:var(--sub);white-space:nowrap;overflow:hidden}
+#log .ln b{color:var(--cy);font-weight:700;width:86px;flex:none;font-variant-numeric:tabular-nums}
+#log .ln i{font-style:normal;color:#fff;font-weight:700;width:104px;flex:none}
+#log{padding:16px 24px}
+#dock{display:flex;align-items:center;justify-content:center;gap:26px;padding:14px}
+.app{width:84px;height:84px;border-radius:22px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:12px;font-weight:800;letter-spacing:1px;
+ box-shadow:0 10px 24px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.3);transition:transform .4s var(--spring)}
+.app svg{width:38px;height:38px}
+.app.focus{transform:scale(1.14) translateY(-6px);box-shadow:0 0 0 2px var(--cy),0 0 34px rgba(63,224,255,.5)}
+/* entry motion */
+.card,.pill,header>div{opacity:1}
+body.saver .card,body.saver .pill{opacity:0;transform:translateY(46px) scale(.9)}
+body.saver header>div:first-child{opacity:0;transform:translateY(-20px)}
+body.entering .card,body.entering .pill{transition:transform .9s var(--spring),opacity .6s ease}
+header>div:first-child{transition:opacity .6s,transform .8s var(--spring)}
+/* saver */
+#saver{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;opacity:0;transition:opacity .8s,transform 1s var(--spring);transform:scale(1.08)}
+body.saver #saver{opacity:1;transform:scale(1)}
+#sclk{font-size:300px;font-weight:700;letter-spacing:-12px;line-height:.9;text-shadow:0 10px 60px rgba(0,0,0,.5),0 0 80px rgba(63,224,255,.18)}
+#sclk small{font-size:70px;letter-spacing:0;color:var(--sub);margin-left:14px}
+#sdt{font-size:44px;font-weight:600;color:var(--sub);margin-top:18px}
+#swx{display:flex;align-items:center;gap:18px;margin-top:34px;font-size:40px;font-weight:700;padding:16px 34px;border-radius:40px;background:rgba(16,28,58,.4);border:1px solid var(--line);backdrop-filter:blur(20px)}
+#swx svg{width:54px;height:54px}
+#snext{margin-top:22px;font-size:26px;color:var(--sub);font-weight:600}
+/* detail */
+#scrim{position:fixed;inset:-400px;background:rgba(2,6,18,.35);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);opacity:0;pointer-events:none;transition:opacity .45s}
+body.detail #scrim{opacity:1}
+#detail{position:fixed;z-index:10;border-radius:30px;background:linear-gradient(180deg,rgba(255,255,255,.1),rgba(255,255,255,.03) 30%),rgba(14,26,58,.62);border:1px solid rgba(255,255,255,.22);
+ backdrop-filter:blur(34px) saturate(170%);-webkit-backdrop-filter:blur(34px) saturate(170%);box-shadow:0 40px 120px rgba(0,0,0,.6),0 0 60px rgba(63,224,255,.15);overflow:hidden;display:none;padding:38px 46px;
+ transition:left .65s var(--spring),top .65s var(--spring),width .65s var(--spring),height .65s var(--spring),border-radius .6s}
+#detail .inner{opacity:0;transition:opacity .35s .2s}
+body.detail #detail .inner{opacity:1}
+#detail h1{font-size:20px;letter-spacing:3px;text-transform:uppercase;color:var(--sub);font-weight:700}
+#detail .big{font-size:88px;font-weight:800;letter-spacing:-3px}
+#detail .close{position:absolute;top:28px;right:32px;width:48px;height:48px;border-radius:50%;background:rgba(255,255,255,.12);display:flex;align-items:center;justify-content:center;font-size:26px}
+#detail .foot{position:absolute;left:46px;right:46px;bottom:26px;display:flex;justify-content:space-between;color:var(--dim);font-size:17px;font-weight:600}
+.dgrid{display:grid;gap:12px;margin-top:22px}
+.dgrid .chip{font-size:16px;color:var(--sub);font-weight:700;letter-spacing:1px;padding:14px 18px}
+.dgrid .chip b{display:block;font-size:30px;color:#fff;letter-spacing:0;margin-bottom:2px}
+.sample{position:absolute;top:-1px;right:16px;font-size:13px;font-weight:800;letter-spacing:2px;color:#ffd37a;background:rgba(255,190,80,.15);border:1px solid rgba(255,190,80,.4);padding:3px 10px;border-radius:8px}
+</style></head><body>
+<div id="bg"></div>
+<div id="stage">
+<div id="dash">
+ <header><div><div id="clk"></div><div id="dt"></div></div><div id="pills"></div></header>
+ <div class="grid" id="row1">
+  <div class="card" id="c-weather" data-k="weather"></div>
+  <div class="card" id="c-market" data-k="market"></div>
+  <div class="card" id="c-sports" data-k="sports"></div>
+  <div class="card" id="c-tesla" data-k="tesla"></div>
+ </div>
+ <div class="grid" id="row2">
+  <div class="card" id="c-calendar" data-k="calendar"></div>
+  <div class="card" id="c-gk" data-k="gkdaily"></div>
+  <div class="card" id="c-home" data-k="home"></div>
+ </div>
+ <div class="grid" id="row3">
+  <div class="card" id="log" data-k="log"></div>
+  <div class="card" id="dock"></div>
+ </div>
+</div>
+<div id="saver"><div id="sclk"></div><div id="sdt"></div><div id="swx"></div><div id="snext"></div></div>
+<div id="scrim"></div><div id="detail"></div>
+</div>
+<script>
+const $=s=>document.querySelector(s),TZ="America/Chicago",Q=new URLSearchParams(location.search);
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const tm=(d,o={})=>new Date(d).toLocaleTimeString("en-US",{timeZone:TZ,hour:"numeric",minute:"2-digit",...o});
+const dday=d=>new Date(d).toLocaleDateString("en-CA",{timeZone:TZ});
+const wk=d=>new Date(d).toLocaleDateString("en-US",{timeZone:TZ,weekday:"short"});
+const md=d=>new Date(d).toLocaleDateString("en-US",{timeZone:TZ,month:"short",day:"numeric"});
+const money=v=>v==null?"—":"$"+(v>=1000?v.toLocaleString("en-US",{maximumFractionDigits:0}):v.toFixed(2));
+const pct=v=>v==null?"":`${v>=0?"+":"−"}${Math.abs(v).toFixed(2)}%`;
+const cls=v=>v==null?"":v>=0?"pos":"neg";
+/* ---- icons ---- */
+const I={
+sun:`<svg viewBox="0 0 48 48" class="wi"><defs><radialGradient id="sg"><stop offset="0" stop-color="#fff6c0"/><stop offset="1" stop-color="#ffc83d"/></radialGradient></defs><circle cx="24" cy="24" r="10" fill="url(#sg)"/><g stroke="#ffd65c" stroke-width="3" stroke-linecap="round">${[0,45,90,135,180,225,270,315].map(a=>`<line x1="${24+15*Math.cos(a*Math.PI/180)}" y1="${24+15*Math.sin(a*Math.PI/180)}" x2="${24+20*Math.cos(a*Math.PI/180)}" y2="${24+20*Math.sin(a*Math.PI/180)}"/>`).join("")}</g></svg>`,
+cloud:`<svg viewBox="0 0 48 48" class="wi"><path d="M14 36h22a8 8 0 0 0 0-16 11 11 0 0 0-21-2 9 9 0 0 0-1 18z" fill="#e9f2ff"/></svg>`,
+pcloud:`<svg viewBox="0 0 48 48" class="wi"><circle cx="17" cy="17" r="8" fill="#ffd65c"/><path d="M16 38h20a7 7 0 0 0 0-14 10 10 0 0 0-19-2 8 8 0 0 0-1 16z" fill="#e9f2ff"/></svg>`,
+rain:`<svg viewBox="0 0 48 48" class="wi"><path d="M14 30h22a8 8 0 0 0 0-16 11 11 0 0 0-21-2 9 9 0 0 0-1 18z" fill="#dbe8ff"/><g stroke="#3fe0ff" stroke-width="3" stroke-linecap="round"><line x1="17" y1="35" x2="15" y2="41"/><line x1="25" y1="35" x2="23" y2="41"/><line x1="33" y1="35" x2="31" y2="41"/></g></svg>`,
+storm:`<svg viewBox="0 0 48 48" class="wi"><path d="M14 30h22a8 8 0 0 0 0-16 11 11 0 0 0-21-2 9 9 0 0 0-1 18z" fill="#c9d8f2"/><path d="M25 30l-5 9h5l-3 7 9-11h-5l3-5z" fill="#ffd65c"/></svg>`,
+moon:`<svg viewBox="0 0 48 48" class="wi"><path d="M30 8a16 16 0 1 0 10 26A13 13 0 0 1 30 8z" fill="#e9f2ff"/></svg>`,
+car:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 15l2-6h14l2 6v4H3z"/><circle cx="7" cy="17" r="1.5"/><circle cx="17" cy="17" r="1.5"/></svg>`,
+home:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-7 9 7v9H3z"/></svg>`,
+chart:`<svg viewBox="0 0 24 24" fill="none" stroke="#3fe0ff" stroke-width="2.4" stroke-linecap="round"><path d="M3 17l5-5 4 3 8-8"/></svg>`,
+btc:`<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#f7931a"/><text x="12" y="16.5" text-anchor="middle" font-size="13" font-weight="800" fill="#fff" font-family="Arial">₿</text></svg>`,
+ball:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg>`,
+play:`<svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z" fill="#fff"/></svg>`,
+cal:`<svg viewBox="0 0 24 24" fill="none" stroke="#e33" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="3" fill="#fff" stroke="none"/><rect x="3" y="5" width="18" height="5" rx="2" fill="#ff4d5e" stroke="none"/></svg>`,
+radar:`<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6-6"/></svg>`};
+const wicon=(s,night)=>{s=(s||"").toLowerCase();return /thunder/.test(s)?I.storm:/rain|shower|drizzle/.test(s)?I.rain:/partly|mostly sunny|mostly clear/.test(s)?I.pcloud:/cloud|overcast|fog/.test(s)?I.cloud:night?I.moon:I.sun};
+let D={},LOG=[],focusIdx=-1;
+const ring=(v,label)=>{const r=50,c=2*Math.PI*r,o=c*(1-(v||0)/100);return `<div class="ring"><svg viewBox="0 0 118 118"><circle cx="59" cy="59" r="${r}" stroke="rgba(255,255,255,.12)" stroke-width="9" fill="none"/><circle cx="59" cy="59" r="${r}" stroke="url(#rg)" stroke-width="9" fill="none" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${o}"/><defs><linearGradient id="rg"><stop offset="0" stop-color="#1fb6ff"/><stop offset="1" stop-color="#7ff3ff"/></linearGradient></defs></svg><div>${v??"—"}%<small>${label}</small></div></div>`};
+function sparkSVG(c,w=520,h=118,id="sp"){if(!c||c.length<2)return"";const mn=Math.min(...c),mx=Math.max(...c),pad=8;
+ const pts=c.map((v,i)=>[i/(c.length-1)*w,pad+(1-(v-mn)/((mx-mn)||1))*(h-pad*2)]);const d=pts.map((p,i)=>(i?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1)).join("");const l=pts[pts.length-1];
+ return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="width:100%;height:100%;overflow:visible"><defs><linearGradient id="${id}g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3fe0ff" stop-opacity=".45"/><stop offset="1" stop-color="#3fe0ff" stop-opacity="0"/></linearGradient><filter id="${id}f"><feGaussianBlur stdDeviation="3.5"/></filter></defs>
+ <path d="${d}L${w} ${h}L0 ${h}Z" fill="url(#${id}g)"/><path d="${d}" stroke="#3fe0ff" stroke-width="6" fill="none" filter="url(#${id}f)" opacity=".8"/><path d="${d}" stroke="#bff8ff" stroke-width="2.6" fill="none"/><circle cx="${l[0]}" cy="${l[1]}" r="6" fill="#fff" stroke="#3fe0ff" stroke-width="3"/></svg>`}
+/* ---- the 1920×1080 canvas, scaled to fill the TV ---- */
+const stage=$("#stage");let SC=1,OX=0,OY=0;
+function fit(){SC=Math.min(innerWidth/1920,innerHeight/1080);OX=(innerWidth-1920*SC)/2;OY=(innerHeight-1080*SC)/2;stage.style.transform=`translate(${OX}px,${OY}px) scale(${SC})`}
+addEventListener("resize",fit);fit();
+const box=el=>{const r=el.getBoundingClientRect();return {left:(r.left-OX)/SC,top:(r.top-OY)/SC,width:r.width/SC,height:r.height/SC}};
+/* ---- clock ---- */
+function clock(){const n=new Date();const p=n.toLocaleTimeString("en-US",{timeZone:TZ,hour:"numeric",minute:"2-digit"}).split(" ");
+ $("#clk").innerHTML=`${p[0]}<small>${p[1]}</small>`;$("#sclk").innerHTML=`${p[0]}<small>${p[1]}</small>`;
+ const ds=n.toLocaleDateString("en-US",{timeZone:TZ,weekday:"long",month:"long",day:"numeric"});$("#dt").textContent=ds;$("#sdt").textContent=ds}
+setInterval(clock,1000);clock();
+/* ---- renderers ---- */
+const R={
+weather(w){if(!w)return;const t=w.days[0]||{};
+ $("#c-weather").innerHTML=`<div class="lab">Houston</div><span class="sd"></span>
+ <div class="wtop">${wicon(w.now)}<div><div class="num" style="font-size:84px">${w.temp??"—"}°</div><div class="sub" style="font-size:18px;font-weight:600;margin-top:6px">H ${t.hi??"–"}° · L ${t.lo??"–"}°</div></div>${ring(w.humidity,"HUMIDITY")}</div>
+ <div class="sub" style="font-size:19px;font-weight:600;margin-top:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(w.now)}</div>
+ <div class="fc4">${w.days.slice(1,5).map(d=>`<div class="chip">${esc(d.name.slice(0,3))}${wicon(d.short)}<b>${d.hi??"–"}°</b>${d.lo??"–"}°</div>`).join("")}</div>`;
+ $("#swx").innerHTML=`${wicon(w.now)} ${w.temp}° <span class="sub" style="font-weight:600">${esc(w.now)} · H ${t.hi??"–"}° L ${t.lo??"–"}°</span>`},
+market(m){if(!m)return;const spy=m.indices.find(i=>i.sym=="SPY")||{},sp=(m.spark||{}).SPY;
+ $("#c-market").innerHTML=`<div class="lab">Markets · S&amp;P 500 <span class="r">15-MIN DELAYED</span></div><span class="sd"></span>
+ <div class="mrow"><div class="num" style="font-size:72px">${money(spy.px)}</div><span class="delta ${spy.pct>=0?"up pos":"neg"}">${pct(spy.pct)}</span></div>
+ <div class="dim" style="font-size:16px;font-weight:700;letter-spacing:1.5px;margin-top:4px">SPY · TODAY</div>
+ <div id="spark">${sparkSVG(sp&&sp.c,560,96,"spy")}</div>
+ <div class="mini">${["IBIT","NVDA","AAPL","QQQ"].map(s=>{const x=m.positions.concat(m.indices).find(p=>p.sym==s);return x?`<div class="chip">${s}<b>${money(x.px)}</b><span class="${cls(x.pct)}">${pct(x.pct)}</span></div>`:""}).join("")}</div>`},
+sports(s){if(!s)return;let T=s.teams;
+ if(Q.get("sample")=="live"){T=JSON.parse(JSON.stringify(T));const r=T.find(t=>t.name=="Rockets");r.status="live";r.today={state:"in",opp:"Suns",opp_logo:"https://a.espncdn.com/i/teamlogos/nba/500/phx.png",us:"87",them:"81",detail:"Q3 4:12",home:true,sample:true};T.sort((a,b)=>(a.status=="live"?-1:1)-(b.status=="live"?-1:1));s={...s,live:1,teams:T}}
+ const live=T.filter(t=>t.status=="live");
+ const line=t=>{const g=t.today||t.next,l=t.last;
+  if(t.status=="live")return `<span style="color:var(--cy)">${t.today.us}–${t.today.them}</span><small>${esc(t.today.detail)}</small>`;
+  if(t.status=="final")return `${t.today.won?"W":"L"} ${t.today.us}–${t.today.them}<small>Final · ${t.today.home?"vs":"at"} ${esc(t.today.opp)}</small>`;
+  if(t.status=="today")return `<span style="color:var(--cy)">${tm(g.date)}</span><small>Today · ${g.home?"vs":"at"} ${esc(g.opp)}</small>`;
+  if(t.next){const far=new Date(t.next.date)-Date.now()>20*864e5;return `${far?md(t.next.date):wk(t.next.date)+" "+tm(t.next.date)}<small>${far?"Opener · ":""}${t.next.home?"vs":"at"} ${esc(t.next.opp)}</small>`}
+  return l?`<span class="dim">Season over</span><small>Last: ${l.won?"W":"L"} ${l.us}–${l.them} ${l.home?"vs":"at"} ${esc(l.opp)}</small>`:`<span class="dim">—</span>`};
+ let html=`<div class="lab">Houston Sports <span class="r">${live.length?"":"NONE PLAYING TODAY"}</span></div><span class="sd ${live.length?"cy":""}"></span>`;
+ if(live.length){const t=live[0],g=t.today;html+=`<div class="livebox">${g.sample?'<span class="sample">SAMPLE</span>':""}<img src="${t.logo}"><span class="sc">${g.us}</span><div class="mid">● LIVE<br><span style="color:#fff;font-size:22px">${esc(g.detail)}</span>${g.broadcast?`<small>${esc(g.broadcast)}</small>`:""}</div><span class="sc">${g.them}</span><img src="${g.opp_logo||""}"></div>`;
+  html+=T.filter(t=>t!==t0(live)).slice(0,3).map(row).join("")}
+ else html+=`<div style="margin-top:8px">${T.slice(0,5).map(row).join("")}</div>`;
+ function t0(l){return l[0]} function row(t){return `<div class="trow"><img src="${t.logo}"><div class="n">${t.name}<small>${t.league}${t.record?" · "+t.record:""}</small></div><div class="x">${line(t)}</div></div>`}
+ $("#c-sports").innerHTML=html;D._sports=s},
+tesla(t){$("#c-tesla").innerHTML=`<div class="glow"></div><img class="car" src="/houston-assets/tesla-m3.png"><div class="lab">Tesla Model 3</div><span class="sd ${t?"":"off"}"></span>
+ ${t?`<div class="num" style="font-size:72px;margin-top:14px">${t.battery??"—"}%</div>${t.range!=null?`<div class="sub" style="font-size:20px;font-weight:600;margin-top:8px">${esc(t.range)} mi range</div>`:""}`:`<div class="num" style="font-size:44px;margin-top:16px;letter-spacing:-1px">Not connected</div>
+ <div class="sub" style="font-size:18px;font-weight:600;margin-top:10px;line-height:1.35;width:250px">Charge · range · location<br>need a Tesla Fleet API token</div><div style="margin-top:14px"><span class="offtag">OFFLINE</span></div>`}`},
+calendar(c){if(!c)return;const now=new Date(),td=dday(now),tmw=dday(new Date(now.getTime()+864e5));const ev=c.events||[];
+ const t=ev.filter(e=>dday(e.start)==td),m=ev.filter(e=>dday(e.start)==tmw),left=t.filter(e=>new Date(e.end)>now);
+ $("#c-calendar").innerHTML=`<div class="lab">Today · Google Calendar</div><span class="sd"></span>
+ <div style="display:flex;gap:28px;align-items:flex-start">
+  <div style="width:270px;flex:none"><div class="calsum">${left.length?left.length+" ahead":"All clear"}</div><div class="sub" style="font-size:19px;font-weight:600;margin-top:6px">${t.length} today · ${m.length?m.length+" tomorrow":"tomorrow clear"}</div></div>
+  <div class="evs" style="flex:1">${t.map(e=>`<div class="ev chip ${new Date(e.end)<now?"past done":""}"><div class="t">${tm(e.start)} – ${tm(e.end)}</div><div class="n">${esc(e.title)}</div><div class="l">${esc(e.location||"")}</div></div>`).join("")||'<div class="ev chip"><div class="n dim">No events today</div></div>'}
+  <div class="ev chip"><div class="t">TOMORROW</div><div class="n">${m.length?esc(m[0].title):"Clear"}</div><div class="l">${m.length?tm(m[0].start):wk(new Date(now.getTime()+864e5))+" "+md(new Date(now.getTime()+864e5))}</div></div></div>
+ </div>`},
+gkdaily(g){if(!g)return;const e=g.episodes[0],s=g.episodes.find(x=>x.special);
+ $("#c-gk").innerHTML=`<div class="lab">GK Daily <span class="r">LATEST</span></div><span class="sd"></span>
+ <div style="display:flex;gap:18px;margin-top:16px"><div class="art">GK</div><div style="min-width:0"><div style="font-size:24px;font-weight:700;line-height:1.2">${esc(e.title)}</div><div class="sub" style="font-size:17px;font-weight:600;margin-top:6px">${wk(e.pub)} ${tm(e.pub)} · ${esc((e.dur||"").replace(/^00:/,""))}</div></div></div>
+ ${s?`<div class="dim" style="font-size:16px;font-weight:600;margin-top:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><span style="color:var(--cy);font-weight:800;letter-spacing:1.5px">SPECIAL</span> ${esc(s.title.split(" — ")[0])}</div>`:""}`},
+home(h){$("#c-home").innerHTML=`<div class="lab">Home</div><span class="sd ${h?"":"off"}"></span>${h?"":`<div style="margin-top:12px"><span class="offtag">NOT CONNECTED</span></div>`}
+ <div class="hgrid">${["Locks","Climate","Garage","Lights"].map(x=>`<div class="chip">${x.toUpperCase()}<b>${esc(h?.[x.toLowerCase()]??"—")}</b></div>`).join("")}</div>`},
+};
+function pills(){const w=D.weather,m=D.market,s=D._sports||D.sports;const out=[];
+ const live=s&&s.teams.filter(t=>t.status=="live");
+ if(live&&live.length){const t=live[0];out.push(`<div class="pill live"><span class="d"></span>${t.name} ${t.today.us}–${t.today.them} · ${esc(t.today.detail)}${t.today.sample?" · SAMPLE":""}</div>`)}
+ else if(s){const n=s.teams.filter(t=>t.next).sort((a,b)=>a.next.date<b.next.date?-1:1)[0];if(n)out.push(`<div class="pill">${I.ball}${n.name} ${wk(n.next.date)} ${tm(n.next.date)}</div>`)}
+ if(m){const b=m.positions.find(p=>p.sym=="IBIT");if(b)out.push(`<div class="pill">${I.btc}IBIT <span class="${cls(b.pct)}">${pct(b.pct)}</span></div>`);
+  const spy=m.indices.find(i=>i.sym=="SPY");if(spy)out.push(`<div class="pill">${I.chart}S&amp;P <span class="${cls(spy.pct)}">${pct(spy.pct)}</span></div>`)}
+ if(w)out.push(`<div class="pill">${wicon(w.now).replace('class="wi"','')}${w.temp}° ${esc(w.now.split(" ").slice(-2).join(" "))}</div>`);
+ out.push(`<div class="pill off">${I.car}Model 3 —</div>`);
+ out.push(NET_OK?`<div class="pill"><span class="d"></span>Live</div>`:`<div class="pill off"><span class="d"></span>Offline</div>`);
+ $("#pills").innerHTML=out.join("")}
+function log(){const L=[];const at=k=>D.at&&D.at[k]?tm(D.at[k]*1000):tm(Date.now());const s=D._sports||D.sports,m=D.market,w=D.weather,g=D.gkdaily;
+ if(s){const live=s.teams.filter(t=>t.status=="live");L.push([at("sports"),"Sports",live.length?`${live.map(t=>t.name+" "+t.today.us+"–"+t.today.them+" "+t.today.detail+(t.today.sample?" (sample data)":"")).join(" · ")}`:`6 Houston teams checked · none playing today`])}
+ if(m){const spy=m.indices.find(i=>i.sym=="SPY");L.push([at("market"),"Market",`SPY ${money(spy.px)} ${pct(spy.pct)} · ${m.positions.length} holdings tracked (${esc(m.positions_as_of)})`])}
+ if(w)L.push([at("weather"),"Weather",`NWS Houston ${w.temp}° · ${esc(w.now)}${w.alerts.length?" · ⚠ "+esc(w.alerts[0]):" · no alerts"}`]);
+ if(g)L.push([tm(g.episodes[0].pub),"GK Daily",`Published “${esc(g.episodes[0].title)}”`]);
+ L.push(["—","Tesla","Offline · waiting on Fleet API token"]);
+ $("#log").innerHTML=`<div class="lab" style="margin-bottom:6px">System <span class="r">ACTIVITY</span></div>`+L.slice(0,4).map(l=>`<div class="ln"><b>${l[0]}</b><i>${l[1]}</i><span>${l[2]}</span></div>`).join("")}
+function dock(){const A=[["gkdaily","GK DAILY","linear-gradient(160deg,#2ee86f,#14a34a)",I.play],["weather","RADAR","linear-gradient(160deg,#4aa8ff,#1748c9)",I.radar],["sports","SCORES","linear-gradient(160deg,#ff7a45,#d4372a)",I.ball.replace('stroke="currentColor"','stroke="#fff"')],["market","MARKETS","linear-gradient(160deg,#16323f,#0a1820)",I.chart],["calendar","CALENDAR","linear-gradient(160deg,#ffffff,#dfe6f2)",I.cal]];
+ $("#dock").innerHTML=A.map(a=>`<div class="app" data-k="${a[0]}" style="background:${a[2]};color:${a[0]=="calendar"?"#c22":"#fff"}">${a[3]}<span>${a[1]}</span></div>`).join("")}
+dock();
+/* ---- detail views ---- */
+const DV={
+weather:w=>`<h1>Houston · National Weather Service</h1><div style="display:flex;align-items:center;gap:22px;margin-top:10px">${wicon(w.now).replace('class="wi"','style="width:110px;height:110px"')}<div class="big">${w.temp}°</div><div class="sub" style="font-size:30px;font-weight:600">${esc(w.now)}<br><span class="dim" style="font-size:22px">Humidity ${w.humidity}% · Wind ${esc(w.wind)}</span></div></div>
+ <div class="dgrid" style="grid-template-columns:repeat(6,1fr)">${w.hours.filter((h,i)=>i%2==0).slice(0,6).map(h=>`<div class="chip"><b>${h.temp}°</b>${tm(h.t,{minute:undefined})} · ${h.pop??0}%</div>`).join("")}</div>
+ <div class="dgrid" style="grid-template-columns:repeat(7,1fr)">${w.days.slice(0,7).map(d=>`<div class="chip" style="text-align:center">${esc(d.name.replace("This Afternoon","Today").slice(0,9))}${wicon(d.short).replace('class="wi"','style="width:44px;height:44px;display:block;margin:6px auto"')}<b>${d.hi??"–"}° <span class="dim" style="font-size:22px">${d.lo??""}°</span></b>${d.pop?d.pop+"% rain":"&nbsp;"}</div>`).join("")}</div>`,
+market:m=>{const sp=m.spark.SPY;return `<h1>Markets · 15-minute delayed · Massive</h1><div style="display:grid;grid-template-columns:1.4fr 1fr;gap:34px;margin-top:14px"><div><div style="display:flex;gap:18px;align-items:baseline"><div class="big">${money(m.indices[0].px)}</div><span class="delta ${cls(m.indices[0].pct)}" style="font-size:26px">${pct(m.indices[0].pct)}</span></div><div class="dim" style="font-size:18px;font-weight:700;letter-spacing:2px">SPY · ${sp?sp.day:""} · 5-MIN</div><div style="height:250px;margin-top:20px">${sparkSVG(sp&&sp.c,700,250,"dsp")}</div>
+ <div class="dgrid" style="grid-template-columns:repeat(4,1fr)">${m.indices.map(i=>`<div class="chip">${i.sym}<b>${money(i.px)}</b><span class="${cls(i.pct)}">${pct(i.pct)}</span></div>`).join("")}</div></div>
+ <div><div class="lab" style="margin-bottom:10px">Holdings · ${esc(m.positions_as_of)}</div>${m.positions.map(p=>`<div class="trow" style="height:56px"><div class="n" style="width:auto;font-size:28px">${p.sym}</div><div class="x" style="font-size:26px">${money(p.px)} <span class="${cls(p.pct)}" style="display:inline-block;width:120px">${pct(p.pct)}</span></div></div>`).join("")}</div></div>`},
+sports:s=>{s=D._sports||s;return `<h1>Houston Sports · ESPN + MLB Stats API</h1><div style="margin-top:16px">${s.teams.map(t=>{const l=t.last,n=t.next,g=t.today;return `<div class="trow" style="height:86px"><img src="${t.logo}" style="width:56px;height:56px"><div class="n" style="width:250px;font-size:30px">${t.name}<small>${t.league}${t.record?" · "+t.record:""}</small></div>
+ <div style="flex:1;font-size:24px;font-weight:600">${t.status=="live"?`<span style="color:var(--cy)">● LIVE ${g.us}–${g.them} · ${esc(g.detail)}</span>`:l?`<span class="dim">Last</span> ${l.won?"W":"L"} ${l.us}–${l.them} ${l.home?"vs":"at"} ${esc(l.opp)} <span class="dim">· ${md(l.date)}</span>`:""}</div>
+ <div class="x" style="font-size:24px">${n?`${md(n.date)} · ${tm(n.date)}<small>${n.home?"vs":"at"} ${esc(n.opp)}</small>`:`<span class="dim">Season over</span>`}</div></div>`}).join("")}</div>`},
+calendar:c=>`<h1>Google Calendar</h1><div class="big" style="margin-top:10px">${new Date().toLocaleDateString("en-US",{timeZone:TZ,weekday:"long"})}</div>${(c.events||[]).filter(e=>dday(e.start)==dday(new Date())).map(e=>`<div class="trow" style="height:90px"><div class="n" style="width:300px;color:var(--cy);font-size:28px">${tm(e.start)} – ${tm(e.end)}</div><div style="font-size:34px;font-weight:700">${esc(e.title)}<div class="dim" style="font-size:20px">${esc(e.location||"")}</div></div></div>`).join("")}<div class="sub" style="font-size:26px;margin-top:20px">${(()=>{const t=dday(new Date(Date.now()+864e5)),m=(c.events||[]).filter(e=>dday(e.start)==t);return m.length?`Tomorrow: ${esc(m[0].title)} · ${tm(m[0].start)}${m.length>1?` (+${m.length-1} more)`:""}`:"Tomorrow: nothing scheduled"})()}</div>`,
+gkdaily:g=>`<h1>GK Daily · Spotify for Creators</h1>${g.episodes.map(e=>`<div class="trow" style="height:96px"><div class="art" style="width:64px;height:64px;font-size:22px">GK</div><div style="font-size:28px;font-weight:700;flex:1;min-width:0">${esc(e.title)}<div class="dim" style="font-size:19px">${wk(e.pub)} ${tm(e.pub)} CT · ${esc((e.dur||"").replace(/^00:/,""))}${e.special?" · Special Edition":""}</div></div></div>`).join("")}`,
+tesla:()=>`<h1>Tesla Model 3</h1><img src="/houston-assets/tesla-m3.png" style="position:absolute;right:30px;bottom:40px;width:640px;opacity:.95;filter:drop-shadow(0 20px 30px rgba(0,0,0,.6))"><div class="big" style="font-size:72px;margin-top:16px">Not connected</div><div class="sub" style="font-size:26px;line-height:1.5;margin-top:18px;width:640px">To show charge, range and location, Geffrey signs in once to authorise a Tesla Fleet API app. The token stays on the server; the TV never sees it.</div><div style="margin-top:24px"><span class="offtag">OFFLINE</span></div>`,
+home:()=>`<h1>Home</h1><div class="big" style="font-size:72px;margin-top:16px">Not connected</div><div class="sub" style="font-size:26px;line-height:1.5;margin-top:18px;width:900px">Locks, climate, garage and lights appear here once an Apple Home bridge is reachable: Home Assistant on the Tower (HomeKit Controller), or iPhone Home-read permission for Grok Bot.</div>`,
+log:()=>$("#log").innerHTML};
+let openCard=null;
+function openDetail(k){const src=document.querySelector(`.card[data-k="${k}"]`);if(!src||!DV[k]||(D[k]==null&&!["tesla","home","log"].includes(k)))return;const d=$("#detail"),r=box(src);
+ openCard=src;Object.assign(d.style,{display:"block",left:r.left+"px",top:r.top+"px",width:r.width+"px",height:r.height+"px",transition:"none"});
+ d.innerHTML=`<div class="inner">${DV[k](D[k])}<div class="close">✕</div><div class="foot"><span>Updated ${tm(Date.now())} CT · read-only</span><span>◀ ▶ Other cards · Back Close</span></div></div>`;
+ d.offsetWidth;d.style.transition="";document.body.classList.add("detail");src.style.opacity=0;
+ Object.assign(d.style,{left:"260px",top:"150px",width:"1400px",height:"780px"})}
+function closeDetail(){if(!openCard)return;const d=$("#detail"),r=box(openCard);document.body.classList.remove("detail");
+ Object.assign(d.style,{left:r.left+"px",top:r.top+"px",width:r.width+"px",height:r.height+"px"});const c=openCard;openCard=null;
+ setTimeout(()=>{d.style.display="none";c.style.opacity=""},560)}
+/* ---- saver / idle cycle ---- */
+const IDLE_MS=+(Q.get("idle")||5*60e3),SAVER_MS=60e3;let lastInput=Date.now(),saverOn=false,saverSince=0;
+function saver(on){if(on==saverOn)return;saverOn=on;if(on){closeDetail();document.body.classList.remove("entering");document.body.classList.add("saver");saverSince=Date.now()}
+ else{document.body.classList.add("entering");document.body.classList.remove("saver");
+  document.querySelectorAll(".card,.pill").forEach((el,i)=>el.style.transitionDelay=(i*45)+"ms");setTimeout(()=>{document.querySelectorAll(".card,.pill").forEach(el=>el.style.transitionDelay="");document.body.classList.remove("entering")},1600)}}
+const night=()=>{const h=+new Date().toLocaleString("en-US",{timeZone:TZ,hour:"numeric",hour12:false});return h>=23||h<6};
+setInterval(()=>{if(Q.get("demo"))return;const idle=Date.now()-lastInput;
+ if(night()&&idle>60e3)return saver(true);
+ if(!saverOn&&idle>IDLE_MS&&!openCard)saver(true);                 // idle → screensaver
+ else if(saverOn&&!night()&&Date.now()-saverSince>SAVER_MS){lastInput=Date.now();saver(false)} // gentle cycle back
+ if(openCard&&idle>90e3)closeDetail()},2000);
+const keys=()=>[...document.querySelectorAll('.card[data-k]:not(#log), .app')];
+function setFocus(i){const k=keys();k.forEach(e=>e.classList.remove("focus"));focusIdx=(i+k.length)%k.length;k[focusIdx].classList.add("focus")}
+function onKey(key){lastInput=Date.now();if(saverOn)return saver(false);
+ if(["Escape","Backspace"].includes(key))return closeDetail();
+ if(key=="ArrowRight"||key=="ArrowDown")setFocus(focusIdx+1);if(key=="ArrowLeft"||key=="ArrowUp")setFocus(focusIdx-1);
+ if(key=="Enter"&&focusIdx>=0){const el=keys()[focusIdx];openCard?closeDetail():openDetail(el.dataset.k)}}
+addEventListener("keydown",e=>onKey(e.key));
+let mouseT;addEventListener("mousemove",()=>{lastInput=Date.now();document.body.classList.add("mouse");clearTimeout(mouseT);mouseT=setTimeout(()=>document.body.classList.remove("mouse"),3000)});
+addEventListener("click",e=>{lastInput=Date.now();if(saverOn)return saver(false);if(openCard)return closeDetail();const c=e.target.closest("[data-k]");if(c)openDetail(c.dataset.k)});
+/* ---- data ---- */
+/* Each panel stands alone: a source that fails keeps its last good data with a red dot;
+   with no data yet the card says why instead of staying blank. */
+const CARD={weather:"#c-weather",market:"#c-market",sports:"#c-sports",calendar:"#c-calendar",gkdaily:"#c-gk",tesla:"#c-tesla",home:"#c-home"};
+const LABEL={weather:"Houston",market:"Markets · S&amp;P 500",sports:"Houston Sports",calendar:"Today · Google Calendar",gkdaily:"GK Daily"};
+const OK={};let NET_OK=true;
+function dot(k){if(k=="tesla"||k=="home")return;const el=document.querySelector(CARD[k]+" .sd");if(el)el.classList.toggle("off",!OK[k])}
+function blank(k,why){$(CARD[k]).innerHTML=`<div class="lab">${LABEL[k]}</div><span class="sd off"></span><div class="empty">${esc(why||"Waiting for data…")}</div>`}
+async function load(which){try{const res=await fetch(which?`/api/houston/${which}`:"/api/houston/all",{cache:"no-store"});if(!res.ok)throw Error(res.status);const a=await res.json();const set=which?{[which]:a}:a;D.at=D.at||{};NET_OK=true;
+ for(const k in set){const p=set[k];if(!p||!CARD[k])continue;OK[k]=p.ok!==false;
+  if(p.data!=null){D[k]=p.data;D.at[k]=p.at}else if(k=="tesla"||k=="home")D[k]=null;
+  if(D[k]!=null||k=="tesla"||k=="home"){try{R[k](D[k])}catch(e){console.error(k,e)}}else blank(k,p.error);
+  dot(k)}
+ pills();log();const n=D._sports&&D._sports.teams.filter(t=>t.next).sort((a,b)=>a.next.date<b.next.date?-1:1)[0];
+ if(n)$("#snext").textContent=`Next up · ${n.name} ${n.next.home?"vs":"at"} ${n.next.opp} · ${wk(n.next.date)} ${tm(n.next.date)} CT`}catch(e){console.error(e);NET_OK=false;for(const k in CARD){OK[k]=false;dot(k)}pills()}}
+load();setInterval(()=>load(),60e3);
+setInterval(()=>{const live=D._sports&&D._sports.live;if(live)load("sports")},20e3); // live games: refresh scores every 20 s
+setTimeout(()=>location.reload(),6*3600e3);
+/* ---- the phone remote's arrow pad (long-polls Sportsboard for key presses) ---- */
+const KEYMAP={up:"ArrowUp",down:"ArrowDown",left:"ArrowLeft",right:"ArrowRight",ok:"Enter",back:"Escape"};
+(async()=>{let v=null;for(;;){const t0=Date.now();try{const r=await (await fetch(`/api/houston/input${v==null?"":`?v=${v}&wait=1`}`,{cache:"no-store"})).json();
+ if(v!=null)for(const k of r.keys||[])KEYMAP[k]&&onKey(KEYMAP[k]);v=r.v;if(!(r.keys||[]).length&&Date.now()-t0<1000)await new Promise(r=>setTimeout(r,1500))}catch{await new Promise(r=>setTimeout(r,5000))}}})();
+/* ---- preview hooks ---- */
+if(Q.get("state")=="saver"){document.body.classList.add("saver");saverOn=true;saverSince=Date.now()+864e5}
+if(Q.get("detail"))setTimeout(()=>openDetail(Q.get("detail")),2500);
+if(Q.get("demo")){document.body.classList.add("saver");saverOn=true;saverSince=Date.now()+864e5;
+ const o=+(Q.get("delay")||0);setTimeout(()=>saver(false),3800+o);setTimeout(()=>setFocus(1),6200+o);setTimeout(()=>openDetail("market"),7400+o);setTimeout(()=>closeDetail(),11800+o);
+ setTimeout(()=>setFocus(2),12800+o);setTimeout(()=>openDetail("sports"),13600+o);setTimeout(()=>closeDetail(),17200+o)}
+</script></body></html>

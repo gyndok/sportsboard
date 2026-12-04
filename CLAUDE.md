@@ -34,7 +34,7 @@ Do these in order, and confirm each one before moving on. They match section 4 o
 8. **Optional, for Calm:** System Settings › Wallpaper, pick a few Aerial videos and let them download.
 9. **More than one screen** (a TV plus a monitor): on the remote, pick the TV under **TV screen**.
 
-Then have them open the remote on their phone and tap **Game day**. Point them to the manual's sections 5 to 8 for using it.
+Then have them open the remote on their phone and tap **Game day**. Point them to the manual's sections 5 to 9 for using it.
 
 ### Not the Mac on the TV, or not a Mac at all
 
@@ -51,7 +51,7 @@ Don't use `macos/build.sh` (the old standalone Mac app) to install. It predates 
 
 ## Their settings
 
-`wall-config.json` (channels, scenes, Calm rotation, odds chart, city) and `wall-state.json` (what's on the TV) live in the folder, each with a `.last-good` backup. They're gitignored: never commit them. Prefer changing settings through the remote's API (`/api/wall*` in `wall.mjs`) over editing the files, since the running server rewrites them.
+`wall-config.json` (channels, scenes, Calm rotation, odds chart, city) and `wall-state.json` (what's on the TV) live in the folder, each with a `.last-good` backup. The Houston view adds `.env` (`MASSIVE_API_KEY`, `PUSH_TOKEN`, `NWS_CONTACT`), `holdings.json` (market tickers), `pushed.json` (pushed calendar, Tesla and home data) and `houston-cache.json`. All of these are gitignored: never commit them, and never print the keys. Prefer changing settings through the remote's API (`/api/wall*` in `wall.mjs`) over editing the files, since the running server rewrites them.
 
 ## Working on the code
 
@@ -60,6 +60,7 @@ Don't use `macos/build.sh` (the old standalone Mac app) to install. It predates 
 | `server.mjs` | HTTP server, ESPN scores (`/api/scores`), game details, Polymarket prices (`/api/market`), static files |
 | `wall.mjs` | The TV wall: Chrome windows over `osascript` (JXA), the remote's API, Calm (scenes, sunrise and sunset), the odds chart drawn into game pages, playback, the Sound helper's plan, update and restart |
 | `poly.mjs` | Matching games to Polymarket markets |
+| `houston.mjs` | The Houston view's data (weather, Massive market data, Houston teams, GK Daily, pushed calendar/Tesla/home), the push endpoint with its token, and the remote's arrow pad; the page is `public/houston.html` |
 | `public/` | Board (`index.html`, `app.js`, `style.css`, `details.js`), remote (`remote.html`, `remote.js`, `wall.css`), Calm, scores panel, shared `feed.js`, `watch.js` |
 | `chrome-extension/` | The Sportsboard Sound helper (MV3): tab muting and zoom reset |
 | `start.sh`, `update.sh`, `*.command` | Service start, self-update with test gate and rollback, install and restart |

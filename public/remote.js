@@ -27,12 +27,18 @@ async function patch(body, label = 'Updating TV…') {
 
 function render() {
   const s = wall.state;
-  $('#status').textContent = {grid: 'Game day', sportsboard: 'Scoreboard', election: 'Election results', calm: 'Calm', off: 'Off'}[s.mode];
+  $('#status').textContent = {grid: 'Game day', sportsboard: 'Scoreboard', election: 'Election results', calm: 'Calm', off: 'Off', houston: 'Houston'}[s.mode];
   // Election night: a mode of its own, a button on the scoreboard panel, and a screen choice in Game day.
   document.querySelectorAll('[data-mode=election]').forEach(b => { b.hidden = !wall.election; });
   $('#election-hint').textContent = wall.election ? `${wall.election.name} from ${new URL(wall.election.url).hostname}, on its Election night tab. It scrolls slowly from top to bottom and reloads every 5 minutes to pick up new results. In Game day you can also put it on any screen: pick “${wall.election.name}” in that screen's menu.` : 'Election results are only offered on election night.';
   document.querySelectorAll('#modes button').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === s.mode));
-  for (const [id, m] of [['grid-panel', 'grid'], ['calm-panel', 'calm'], ['sb-panel', 'sportsboard'], ['election-panel', 'election'], ['off-panel', 'off']]) $('#' + id).hidden = s.mode !== m;
+  for (const [id, m] of [['grid-panel', 'grid'], ['calm-panel', 'calm'], ['sb-panel', 'sportsboard'], ['election-panel', 'election'], ['off-panel', 'off'], ['houston-panel', 'houston']]) $('#' + id).hidden = s.mode !== m;
+  // Houston view: back to the mode it replaced, and an optional timer that does that by itself.
+  const back = houstonBack();
+  $('#houston-back').textContent = back === 'off' ? '↩ Back (turn the wall off)' : `↩ Back to ${{grid: 'Game day', sportsboard: 'the scoreboard', calm: 'Calm', election: 'election results'}[back]}`;
+  const until = s.houstonUntil ? new Date(s.houstonUntil) : null;
+  $('#houston-until').textContent = until ? `back at ${until.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'})}` : '';
+  document.querySelectorAll('#houston-timer button').forEach(b => b.setAttribute('aria-pressed', !until && b.dataset.min === '0'));
   // In Off/Scoreboard, still let him pre-configure game day
   if (s.mode === 'off') $('#grid-panel').hidden = false;
   $('#warnings').innerHTML = (s.warnings || []).map(w => `<p class="warn">${esc(w)}</p>`).join('');
@@ -231,12 +237,22 @@ $('#calm-place').addEventListener('submit', async e => {
   const q = e.target.place.value.trim(); if (!q) return;
   if (await setSun({place: q}, 'Looking it up…')) e.target.reset();
 });
+const houstonBack = () => { const p = wall.state.houstonPrev; return p && p !== 'houston' && (p !== 'election' || wall.election) ? p : 'sportsboard'; };
+$('#houston-back').addEventListener('click', () => patch({mode: houstonBack()}, 'Going back…'));
+$('#houston-timer').addEventListener('click', e => { const b = e.target.closest('[data-min]'); if (b) patch({minutes: Number(b.dataset.min)}, 'Setting the timer…'); });
+$('#dpad').addEventListener('click', async e => {
+  const b = e.target.closest('[data-key]'); if (!b) return;
+  try {
+    const r = await fetch('/api/houston/key', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({key: b.dataset.key})});
+    if (!r.ok) throw Error((await r.json()).error);
+  } catch (err) { $('#status').textContent = err.message || 'The Mini didn’t respond.'; }
+});
 function incr(a) { return a.split('/').map(Number).map(n => n + 1).join('/'); }
 
 const slotsCopy = () => wall.state.slots.map(s => ({...s}));
 
 $('#modes').addEventListener('click', e => { const b = e.target.closest('button'); if (b) patch({mode: b.dataset.mode}, b.dataset.mode === 'off' ? 'Closing windows…' : 'Setting up the TV…'); });
-document.querySelectorAll('.big-toggle').forEach(b => b.addEventListener('click', () => patch({mode: b.dataset.mode}, b.dataset.mode === 'election' ? 'Opening election results…' : 'Back to the scoreboard…')));
+document.querySelectorAll('.big-toggle[data-mode]').forEach(b => b.addEventListener('click', () => patch({mode: b.dataset.mode}, b.dataset.mode === 'election' ? 'Opening election results…' : 'Back to the scoreboard…')));
 $('#layouts').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const need = wall.layouts[b.dataset.layout].slots, slots = slotsCopy();
