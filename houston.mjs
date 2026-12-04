@@ -119,7 +119,13 @@ const ymdIn = (tz, d) => new Intl.DateTimeFormat('en-CA', {timeZone: tz, year: '
 const ymdCT = d => ymdIn(TZ, d);
 async function getJson(url, {headers = {}, timeout = 15000} = {}) {
   const r = await fetch(url, {headers: {Accept: 'application/json', ...headers}, signal: AbortSignal.timeout(timeout)});
-  if (!r.ok) throw Error(`${new URL(url).hostname} answered ${r.status}`);
+  if (!r.ok) {
+    // Keep the service's own short reason (never a header or a token) for the card and the log.
+    let why = '';
+    try { const b = await r.json(); why = String(b?.error_description || b?.error || b?.message || '').replace(/\s+/g, ' ').slice(0, 160); } catch {}
+    const e = Error(`${new URL(url).hostname} answered ${r.status}${why ? `: ${why}` : ''}`); e.status = r.status;
+    throw e;
+  }
   return r.json();
 }
 async function writeAtomic(file, value) {
@@ -445,7 +451,22 @@ async function placeName(lat, lon) {
     return label;
   } catch { return null; }
 }
+// What to do about Teslemetry's answers, in plain words for the card.
+export function teslemetryTrouble(status, why = '') {
+  const fix = {
+    401: 'Teslemetry turned the token down. Make a new one in its console and paste it again.',
+    402: 'Teslemetry needs an active subscription or free trial that includes this car. In its console, start it and switch the car on.',
+    403: 'This token can\'t read vehicle data. Make a token with Vehicle data ticked and paste it again.',
+    404: 'Teslemetry doesn\'t know this car yet. Check that it shows on your Teslemetry dashboard.',
+    429: 'Teslemetry says to slow down; trying again shortly.'
+  }[status];
+  return fix || `Teslemetry answered ${status}${why ? `: ${why}` : ''}`;
+}
 async function tesla(prev) {
+  try { return await teslaFetch(prev); }
+  catch (e) { if (e.status) throw Error(teslemetryTrouble(e.status, String(e.message).split(': ').slice(1).join(': '))); throw e; }
+}
+async function teslaFetch(prev) {
   const token = await secret('TESLEMETRY_TOKEN');
   if (!token) throw Error('No Teslemetry token');
   const headers = {Authorization: `Bearer ${token}`};
@@ -456,7 +477,7 @@ async function tesla(prev) {
   }
   let raw;
   try { raw = await getJson(`${TESLEMETRY}/api/1/vehicles/${encodeURIComponent(teslaCar.vin)}/vehicle_data?endpoints=${encodeURIComponent('charge_state;climate_state;drive_state;location_data;vehicle_state')}`, {headers}); }
-  catch (e) { if (/ 408$/.test(e.message) && prev) return {...prev, state: 'asleep'}; throw e; } // asleep: keep what we had
+  catch (e) { if (e.status === 408 && prev) return {...prev, state: 'asleep'}; throw e; } // asleep: keep what we had
   const t = teslaBoard(raw.response);
   if (t.location) t.location.label = await placeName(t.location.lat, t.location.lon);
   return t;
