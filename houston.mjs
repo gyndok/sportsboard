@@ -440,12 +440,12 @@ export function placeLabel(a) {
   return [...new Set(parts)].join(', ') || null;
 }
 let teslaCar = null; const places = new Map();
-async function placeName(lat, lon) {
+async function placeName(lat, lon, get = getJson) {
   const key = `${lat.toFixed(3)},${lon.toFixed(3)}`; // about 100 m
   if (places.has(key)) return places.get(key);
   const contact = await secret('NWS_CONTACT');
   try {
-    const r = await getJson(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=16&lat=${lat}&lon=${lon}`, {headers: {'User-Agent': `Sportsboard (https://github.com/gyndok/sportsboard${contact ? `; ${contact}` : ''})`}});
+    const r = await get(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=16&lat=${lat}&lon=${lon}`, {headers: {'User-Agent': `Sportsboard (https://github.com/gyndok/sportsboard${contact ? `; ${contact}` : ''})`}});
     const label = placeLabel(r.address);
     places.set(key, label); if (places.size > 50) places.delete(places.keys().next().value);
     return label;
@@ -457,6 +457,7 @@ export function teslemetryTrouble(status, why = '') {
     401: 'Teslemetry turned the token down. Make a new one in its console and paste it again.',
     402: 'Teslemetry needs an active subscription or free trial that includes this car. In its console, start it and switch the car on.',
     403: 'This token can\'t read vehicle data. Make a token with Vehicle data ticked and paste it again.',
+    408: 'The car is asleep; it shows here once it wakes up.',
     404: 'Teslemetry doesn\'t know this car yet. Check that it shows on your Teslemetry dashboard.',
     429: 'Teslemetry says to slow down; trying again shortly.'
   }[status];
@@ -469,17 +470,33 @@ async function tesla(prev) {
 async function teslaFetch(prev) {
   const token = await secret('TESLEMETRY_TOKEN');
   if (!token) throw Error('No Teslemetry token');
+  return teslaRead(token, prev);
+}
+// The account can hold more cars than the subscription covers (a car switched off answers
+// 402), so the card uses the first car Teslemetry will answer for, and sticks with it.
+export async function teslaRead(token, prev, get = getJson) {
   const headers = {Authorization: `Bearer ${token}`};
   if (!teslaCar || teslaCar.token !== token) {
-    const v = (await getJson(`${TESLEMETRY}/api/1/vehicles`, {headers})).response?.[0];
-    if (!v?.vin) throw Error('No car on this Teslemetry account');
-    teslaCar = {token, vin: v.vin};
+    const vins = ((await get(`${TESLEMETRY}/api/1/vehicles`, {headers})).response || []).map(v => v?.vin).filter(Boolean);
+    if (!vins.length) throw Error('No car on this Teslemetry account');
+    teslaCar = {token, vins, vin: null};
   }
-  let raw;
-  try { raw = await getJson(`${TESLEMETRY}/api/1/vehicles/${encodeURIComponent(teslaCar.vin)}/vehicle_data?endpoints=${encodeURIComponent('charge_state;climate_state;drive_state;location_data;vehicle_state')}`, {headers}); }
-  catch (e) { if (e.status === 408 && prev) return {...prev, state: 'asleep'}; throw e; } // asleep: keep what we had
+  let raw = null, lastErr = null;
+  for (const vin of teslaCar.vin ? [teslaCar.vin] : teslaCar.vins) {
+    try {
+      raw = await get(`${TESLEMETRY}/api/1/vehicles/${encodeURIComponent(vin)}/vehicle_data?endpoints=${encodeURIComponent('charge_state;climate_state;drive_state;location_data;vehicle_state')}`, {headers});
+      teslaCar.vin = vin;
+      break;
+    } catch (e) {
+      if (e.status === 408) { teslaCar.vin = vin; if (prev) return {...prev, state: 'asleep'}; throw e; } // asleep: keep what we had
+      lastErr = e;
+      if ([402, 403, 404, 412].includes(e.status)) { if (teslaCar.vin) { teslaCar = null; break; } continue; } // not this car: try the next
+      throw e;
+    }
+  }
+  if (!raw) throw lastErr || Error('No car on this Teslemetry account');
   const t = teslaBoard(raw.response);
-  if (t.location) t.location.label = await placeName(t.location.lat, t.location.lon);
+  if (t.location) t.location.label = await placeName(t.location.lat, t.location.lon, get);
   return t;
 }
 
