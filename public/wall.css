@@ -15,7 +15,9 @@ a{color:var(--teal)}
 .back{color:var(--muted);text-decoration:none;font-size:12px}
 #status{margin-left:auto;font-size:12px;color:var(--gold);text-align:right}
 main{max-width:760px;margin:0 auto;padding:16px}
-.modes{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:12px}.modes [data-mode=election]{grid-column:1/-1;order:5}
+.modes{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:12px}.modes [data-mode=election]{grid-column:1/-1;order:5}.modes [data-mode=houston]{grid-column:1/-1;order:6}
+.dpad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-width:300px;margin:8px auto 4px}.dpad button{min-height:64px;font-size:20px}.dpad button:active{background:#123a31;border-color:var(--teal);color:var(--teal)}
+.seg.seg4{grid-template-columns:repeat(4,1fr)}
 .modes button{font-size:13px;padding:14px 4px}
 .panel h2,#screen-wrap h2{font-size:12px;letter-spacing:2px;color:var(--muted);margin:22px 0 10px;border-bottom:1px solid var(--line);padding-bottom:6px}
 .layouts{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}

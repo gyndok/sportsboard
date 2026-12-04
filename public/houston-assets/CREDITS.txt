@@ -1,0 +1,3 @@
+houston-dusk.jpg — "Dusk shot of the Houston, Texas, skyline" by Carol M. Highsmith, Library of Congress (LCCN 2014631881), public domain, via Wikimedia Commons. Cropped/resized.
+tesla-m3.png — AI-generated render of a Pearl White Model 3 (reference: Wikimedia "Tesla Model 3 Highland Pearl White Multi-Coat (1).jpg", CC BY-SA 4.0); background removed.
+Team logos are loaded at runtime from ESPN's CDN.

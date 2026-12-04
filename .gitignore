@@ -16,3 +16,7 @@ log.txt
 *.tmp-*
 *.last-good
 *.corrupt
+# Houston view: pushed calendar/Tesla/home data, market tickers, last good data
+pushed.json
+holdings.json
+houston-cache.json

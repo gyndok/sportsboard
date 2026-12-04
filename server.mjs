@@ -1,7 +1,8 @@
 import http from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
-import {initWall, handleWall} from './wall.mjs';
+import {initWall, handleWall, localWrite} from './wall.mjs';
+import {handleHouston} from './houston.mjs';
 import {marketsFor, POLY_LEAGUES} from './poly.mjs';
 const PORT=Number(process.env.PORT || 8787);
 export const leagues = {NFL:'football/nfl',MLB:'baseball/mlb',NCAAF:'football/college-football',NHL:'hockey/nhl',NBA:'basketball/nba'};
@@ -109,6 +110,7 @@ async function handle(req,res){
     if(!Object.hasOwn(leagues,league) || !validYmd(date)){res.writeHead(400);return res.end(JSON.stringify({error:'Invalid league or date'}));}
     try{res.end(JSON.stringify(await scores(league,date)));}catch{res.writeHead(502);res.end(JSON.stringify({error:'Unable to reach the score feed. Retrying automatically.'}));}return;
   }
+  if(await handleHouston(req,res,url,{localWrite}))return;
   if(await handleWall(req,res,url,PORT))return;
   const files={'/remote':['remote.html','text/html'],'/remote.js':['remote.js','text/javascript'],'/calm':['calm.html','text/html'],'/calm.js':['calm.js','text/javascript'],'/sidebar':['sidebar.html','text/html'],'/sidebar.js':['sidebar.js','text/javascript'],'/wall.css':['wall.css','text/css'],'/watch.js':['watch.js','text/javascript'],'/feed.js':['feed.js','text/javascript'],'/backdrop':['backdrop.html','text/html'],'/':['index.html','text/html'],'/app.js':['app.js','text/javascript'],'/details.js':['details.js','text/javascript'],'/style.css':['style.css','text/css'],'/favicon.svg':['favicon.svg','image/svg+xml'],'/fonts/roboto-condensed-700.woff2':['fonts/roboto-condensed-700.woff2','font/woff2'],'/fonts/roboto-condensed-500.woff2':['fonts/roboto-condensed-500.woff2','font/woff2']};
   if(!Object.hasOwn(files,url.pathname)){res.writeHead(404);return res.end('Not found');}
