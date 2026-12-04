@@ -345,9 +345,11 @@ async function load(which){try{const res=await fetch(which?`/api/houston/${which
 load();setInterval(()=>load(),60e3);
 setInterval(()=>{const live=D._sports&&D._sports.live;if(live)load("sports")},20e3); // live games: refresh scores every 20 s
 setTimeout(()=>location.reload(),6*3600e3);
-/* ---- the phone remote's arrow pad (long-polls Sportsboard for key presses) ---- */
+/* ---- the phone remote's arrow pad (long-polls Sportsboard for key presses) ----
+   It also reloads the page once Sportsboard has restarted (after an update), so new code and pictures reach the TV. */
 const KEYMAP={up:"ArrowUp",down:"ArrowDown",left:"ArrowLeft",right:"ArrowRight",ok:"Enter",back:"Escape"};
-(async()=>{let v=null;for(;;){const t0=Date.now();try{const r=await (await fetch(`/api/houston/input${v==null?"":`?v=${v}&wait=1`}`,{cache:"no-store"})).json();
+(async()=>{let v=null,boot=null;for(;;){const t0=Date.now();try{const r=await (await fetch(`/api/houston/input${v==null?"":`?v=${v}&wait=1`}`,{cache:"no-store"})).json();
+ if(r.boot){if(boot&&r.boot!==boot)return location.reload();boot=r.boot}
  if(v!=null)for(const k of r.keys||[])KEYMAP[k]&&onKey(KEYMAP[k]);v=r.v;if(!(r.keys||[]).length&&Date.now()-t0<1000)await new Promise(r=>setTimeout(r,1500))}catch{await new Promise(r=>setTimeout(r,5000))}}})();
 /* ---- preview hooks ---- */
 if(Q.get("state")=="saver"){document.body.classList.add("saver");saverOn=true;saverSince=Date.now()+864e5}

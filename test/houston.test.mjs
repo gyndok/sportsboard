@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from '../server.mjs';
 import {houstonReturn} from '../wall.mjs';
-import {nwsWeather, holdingsOf, sessionSpark, marketBoard, eventOf, teamSchedule, teamLine, sortTeams, mlbLast, gkEpisodes, validateCalendar, parseEnv, HOUSTON_TEAMS} from '../houston.mjs';
+import {nwsWeather, holdingsOf, sessionSpark, marketBoard, eventOf, teamSchedule, teamLine, sortTeams, mlbLast, gkEpisodes, validateCalendar, parseEnv, HOUSTON_TEAMS, versionAssets} from '../houston.mjs';
 
 async function withServer(fn) {
   const server = createServer();
@@ -119,12 +119,26 @@ test('Houston page, images and panels are served; each panel stands alone', () =
   assert.equal(page.status, 200); assert.match(await page.text(), /\/api\/houston\/all/);
   const img = await fetch(`${base}/houston-assets/houston-dusk.jpg`);
   assert.equal(img.status, 200); assert.equal(img.headers.get('content-type'), 'image/jpeg');
+  assert.equal(img.headers.get('cache-control'), 'no-cache', 'an unfingerprinted link is checked each time');
   assert.equal((await fetch(`${base}/houston-assets/..%2Fhouston.html`)).status, 404);
   const all = await (await fetch(`${base}/api/houston/all`)).json();
   assert.deepEqual(Object.keys(all).sort(), ['calendar', 'gkdaily', 'home', 'market', 'sports', 'tesla', 'weather']);
   for (const k of ['weather', 'market', 'sports', 'gkdaily']) assert.equal(all[k].ok, false, `${k}: no network under tests, reported, not thrown`);
   assert.equal(all.tesla.ok, true); assert.equal(all.tesla.data, null);
   assert.equal((await fetch(`${base}/api/houston/nope`)).status, 404);
+}));
+
+test('Houston pictures: linked with a fingerprint, so a changed picture reaches the TV at once', () => withServer(async base => {
+  const html = await (await fetch(`${base}/houston`)).text();
+  const links = [...html.matchAll(/\/houston-assets\/([\w.-]+)\?v=([0-9a-f]{10})/g)];
+  assert.ok(links.some(m => m[1] === 'tesla-m3.png') && links.some(m => m[1] === 'houston-dusk.jpg'), 'both pictures carry a fingerprint');
+  assert.doesNotMatch(html, /\/houston-assets\/[\w.-]+(?![\w.?-])/, 'no picture is linked without one');
+  const car = links.find(m => m[1] === 'tesla-m3.png');
+  assert.equal((await fetch(`${base}/houston-assets/tesla-m3.png?v=${car[2]}`)).headers.get('cache-control'), 'max-age=31536000, immutable');
+  assert.equal((await fetch(`${base}/houston-assets/tesla-m3.png?v=0000000000`)).headers.get('cache-control'), 'no-cache', 'an old fingerprint is not kept');
+  const out = await versionAssets('<img src="/houston-assets/tesla-m3.png"> url(/houston-assets/houston-dusk.jpg) /houston-assets/tesla-m3.png?v=old /houston-assets/other.png',
+    async n => ({'tesla-m3.png': 'aaaa', 'houston-dusk.jpg': 'bbbb'})[n] ?? Promise.reject(Error('missing')));
+  assert.equal(out, '<img src="/houston-assets/tesla-m3.png?v=aaaa"> url(/houston-assets/houston-dusk.jpg?v=bbbb) /houston-assets/tesla-m3.png?v=old /houston-assets/other.png');
 }));
 
 test('Houston calendar push needs the token, then shows on the calendar card', () => withServer(async base => {
@@ -152,6 +166,7 @@ test('Houston calendar push needs the token, then shows on the calendar card', (
 test('Houston arrow pad: the remote\'s keys reach the page', () => withServer(async base => {
   const start = await (await fetch(`${base}/api/houston/input`)).json();
   assert.deepEqual(start.keys, [], 'a page starts from now, not from old presses');
+  assert.ok(Number.isInteger(start.boot), 'tells the page when the server started, so it reloads after an update');
   assert.equal((await post(`${base}/api/houston/key`, {key: 'right'}, {Origin: 'http://evil.example'})).status, 403);
   assert.equal((await post(`${base}/api/houston/key`, {key: 'jump'})).status, 400);
   const waiting = fetch(`${base}/api/houston/input?v=${start.v}&wait=1`).then(r => r.json());

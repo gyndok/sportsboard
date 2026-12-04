@@ -568,6 +568,26 @@ async function panelView(name) {
   return getPanel(name);
 }
 const ASSETS = {'houston-dusk.jpg': 'image/jpeg', 'tesla-m3.png': 'image/png', 'CREDITS.txt': 'text/plain; charset=utf-8'};
+// The page links its pictures with a fingerprint of their contents (?v=…). Chrome keeps a
+// fingerprinted picture for good, and a changed picture gets a new link, so it shows on
+// the TV at the next load instead of after Chrome's cache runs out.
+const assetFile = name => path.join(DIR, 'public', 'houston-assets', name);
+const assetVersions = new Map();
+async function assetVersion(name) {
+  const {mtimeMs} = await stat(assetFile(name));
+  const hit = assetVersions.get(name);
+  if (hit?.mtimeMs === mtimeMs) return hit.v;
+  const v = crypto.createHash('sha1').update(await readFile(assetFile(name))).digest('hex').slice(0, 10);
+  assetVersions.set(name, {mtimeMs, v});
+  return v;
+}
+export async function versionAssets(html, version = assetVersion) {
+  const v = Object.fromEntries(await Promise.all(Object.keys(ASSETS).map(async n => [n, await version(n).catch(() => null)])));
+  return html.replace(/\/houston-assets\/([\w.-]+)(?![\w.?-])/g, (m, n) => v[n] ? `${m}?v=${v[n]}` : m);
+}
+// When the server started: the TV page reloads itself when this changes (an update or a
+// restart), so new code and pictures reach it without anyone touching the Mini.
+const BOOT = Date.now();
 function send(res, code, body) { res.writeHead(code, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}); res.end(JSON.stringify(body)); }
 async function readBody(req, limit) {
   let size = 0; const chunks = [];
@@ -580,14 +600,15 @@ export async function handleHouston(req, res, url, {localWrite}) {
   const p = url.pathname;
   if (p === '/houston') {
     res.writeHead(200, {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store'});
-    res.end(await readFile(path.join(DIR, 'public', 'houston.html')));
+    res.end(await versionAssets(await readFile(path.join(DIR, 'public', 'houston.html'), 'utf8')));
     return true;
   }
   if (p.startsWith('/houston-assets/')) {
     const name = p.slice('/houston-assets/'.length);
     if (!Object.hasOwn(ASSETS, name)) { res.writeHead(404); res.end('Not found'); return true; }
-    res.writeHead(200, {'Content-Type': ASSETS[name], 'Cache-Control': 'max-age=86400'});
-    res.end(await readFile(path.join(DIR, 'public', 'houston-assets', name)));
+    const v = url.searchParams.get('v'), current = v && await assetVersion(name).catch(() => null);
+    res.writeHead(200, {'Content-Type': ASSETS[name], 'Cache-Control': v && v === current ? 'max-age=31536000, immutable' : 'no-cache'});
+    res.end(await readFile(assetFile(name)));
     return true;
   }
   const push = p.match(/^\/api\/push\/([a-z]+)$/);
@@ -629,11 +650,11 @@ export async function handleHouston(req, res, url, {localWrite}) {
   if (req.method !== 'GET' && req.method !== 'HEAD') { res.setHeader('Allow', 'GET'); return send(res, 405, {error: 'Method not allowed'}), true; }
   if (p === '/api/houston/input') {
     const since = Number(url.searchParams.get('v'));
-    if (!url.searchParams.has('v') || !Number.isInteger(since) || since < 0 || since > input.v) return send(res, 200, {v: input.v, keys: []}), true; // a new page starts from now
+    if (!url.searchParams.has('v') || !Number.isInteger(since) || since < 0 || since > input.v) return send(res, 200, {v: input.v, keys: [], boot: BOOT}), true; // a new page starts from now
     if (since === input.v && url.searchParams.has('wait') && inputWaiters.size < 8) {
       await new Promise(resolve => { const done = () => { clearTimeout(t); inputWaiters.delete(done); resolve(); }; const t = setTimeout(done, 25000); inputWaiters.add(done); req.on('close', done); });
     }
-    if (!res.writableEnded && !res.destroyed) send(res, 200, {v: input.v, keys: input.keys.filter(k => k.v > since).map(k => k.key)});
+    if (!res.writableEnded && !res.destroyed) send(res, 200, {v: input.v, keys: input.keys.filter(k => k.v > since).map(k => k.key), boot: BOOT});
     return true;
   }
   if (p === '/api/houston/all') {
