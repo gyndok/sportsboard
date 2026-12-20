@@ -211,7 +211,7 @@ The first time each service opens, you may need to click into its window with th
 | **« 30** / **‹ 10** | Back 30 or 10 seconds |
 | **⏯** | Pause / play |
 | **10 ›** / **30 »** | Forward 10 or 30 seconds |
-| **● Go to live** | Jump back to live after rewinding |
+| **● Go to live** | Jump back to live after rewinding (on YouTube TV, its own "Forward to live") |
 | **CC on / off** | Captions on or off |
 
 A status line underneath shows where you are, such as "Screen 2 · Playing · 0:45 behind live" or "Captions on". YouTube TV doesn't always tell Chrome how far behind live you are. When it doesn't, a saved channel shows just "Playing · live", and any other YouTube TV stream shows only "Playing" rather than a made-up time. Captions switch directly on YouTube TV and YouTube. Some services keep captions in a menu; the remote tells you when that's the case, and you set them with the Mac's mouse instead.

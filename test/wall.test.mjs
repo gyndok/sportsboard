@@ -657,10 +657,11 @@ function fakePage({host = 'tv.youtube.com', video = {}, player = null, buttons =
   const document = {
     querySelectorAll: sel => sel === 'video' ? [v] : /movie_player|html5-video-player/.test(sel) ? (player ? [player] : []) : /button/.test(sel) ? buttons : [],
     querySelector: sel => sel === '#movie_player' && host !== 'tv.youtube.com' ? player : null,
-    getElementById: () => null, activeElement: null, body: {dispatchEvent() {}}, documentElement: {appendChild() {}}
+    getElementById: () => null, activeElement: null, body: {dispatchEvent: e => keys.push([e.type, e.key, e.shiftKey])}, documentElement: {appendChild() {}}
   };
-  const run = js => JSON.parse(new Function('document', 'location', 'KeyboardEvent', 'navigator', 'window', 'return ' + js)(document, {hostname: host}, class {}, {}, {}));
-  return {v, run, play: (action, slot = {link: ''}, diag = false) => run(playScript(action, slot, diag)), odds: () => run(ODDS_JS.replace('__DATA__', 'null'))};
+  const keys = [], KeyboardEvent = class { constructor(type, k) { Object.assign(this, k, {type}); } };
+  const run = js => JSON.parse(new Function('document', 'location', 'KeyboardEvent', 'navigator', 'window', 'return ' + js)(document, {hostname: host}, KeyboardEvent, {}, {}));
+  return {v, run, keys, play: (action, slot = {link: ''}, diag = false) => run(playScript(action, slot, diag)), odds: () => run(ODDS_JS.replace('__DATA__', 'null'))};
 }
 const button = label => ({clicks: 0, getAttribute: k => (k === 'aria-label' ? label : null), textContent: label, click() { this.clicks++; }});
 
@@ -697,18 +698,24 @@ test('live status elsewhere: an endless stream is live, a finite one is a record
   assert.equal(r.live, false, 'a YouTube video');
 });
 
-test('Go to live on YouTube TV: its player\'s own jump, else its LIVE button; status after says where it landed', () => {
+test('Go to live on YouTube TV: its player\'s own jump, else Forward to live, never its Live tab; status after says where it landed', () => {
   const ps = {current: 40000, seekableEnd: 40600};
   const player = {getVideoData: () => ({isLive: true}), getProgressState: () => ({...ps}), seekToLiveHead() { ps.current = ps.seekableEnd; }};
   const page = fakePage({video: {duration: 50390, currentTime: 40000, paused: true}, player});
   let r = page.play('live');
   assert.equal(r.behind, 0, 'at live after the jump'); assert.equal(page.v.paused, false, 'and playing');
-  const live = button('LIVE'), other = button('Live chat');
-  const page2 = fakePage({video: {duration: 50390, currentTime: 40000}, buttons: [other, live]});
+  // What YouTube TV's page really has (seen on the wall): a "Forward to live" button, plus
+  // controls that just say "Live", one of them the Live tab of its menu.
+  const fwd = button('Forward to live (SHIFT+n)'), tab = button('Live'), badge = button('LIVE');
+  const page2 = fakePage({video: {duration: 50390, currentTime: 40000}, buttons: [tab, badge, fwd]});
   page2.play('live', {link: ''});
-  assert.equal(live.clicks, 1, 'clicks YouTube TV\'s LIVE button'); assert.equal(other.clicks, 0);
+  assert.equal(fwd.clicks, 1, 'clicks Forward to live'); assert.equal(tab.clicks + badge.clicks, 0, 'never a control that just says Live');
   assert.equal(page2.v.currentTime, 40000, 'and doesn\'t seek to the end of the 14-hour timeline');
-  const diag = fakePage({video: {duration: 50390, currentTime: 40000}, player, buttons: [live]}).play('status', {link: ''}, true).diag;
+  const page3 = fakePage({video: {duration: 50390, currentTime: 40000}, buttons: [tab]});
+  assert.equal(page3.play('live', {link: ''}).ok, true);
+  assert.equal(tab.clicks, 0); assert.deepEqual(page3.keys, [['keydown', 'N', true], ['keyup', 'N', true]], 'without the button: its Shift+N shortcut');
+  assert.equal(page3.v.currentTime, 40000);
+  const diag = fakePage({video: {duration: 50390, currentTime: 40000}, player, buttons: [fwd]}).play('status', {link: ''}, true).diag;
   assert.deepEqual(diag.api, ['getVideoData', 'getProgressState', 'seekToLiveHead']);
-  assert.deepEqual(diag.labels, ['LIVE']); assert.equal(diag.progress.seekableEnd, 40600);
+  assert.deepEqual(diag.labels, ['Forward to live (SHIFT+n)']); assert.equal(diag.progress.seekableEnd, 40600);
 });
