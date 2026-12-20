@@ -6,6 +6,7 @@
 .watch-chip:hover,.watch-chip:focus-visible{border-color:#39f5cb;color:#39f5cb}
 .watch-menu{position:fixed;z-index:50;min-width:210px;background:#0b1010;border:1px solid #39f5cb;box-shadow:0 10px 30px #000c;padding:8px;font:700 13px 'Courier New',monospace;text-transform:uppercase;color:#eef4f4}
 .watch-menu p{margin:2px 4px 8px;color:#849a98;font-size:11px;letter-spacing:1px}
+.watch-menu .watch-note{text-transform:none;letter-spacing:0;font-weight:400;line-height:1.35;max-width:240px}
 .watch-menu button{display:block;width:100%;text-align:left;margin:4px 0;padding:10px;background:#08090b;border:1px solid #233a35;color:#eef4f4;font:inherit;cursor:pointer}
 .watch-menu button:hover{border-color:#39f5cb;color:#39f5cb}
 .watch-menu small{color:#849a98;font-size:10px;margin-left:6px}
@@ -17,9 +18,11 @@
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   function toast(text) {
     const t = document.createElement('div'); t.className = 'watch-toast'; t.textContent = text; document.body.appendChild(t);
-    setTimeout(() => t.remove(), 4500);
+    setTimeout(() => t.remove(), 6500);
   }
 
+  // A game's chip opens the channel or app its listing names, not the game: a local station
+  // may be on a different game, and a streaming app opens at its home screen.
   async function open(anchor, payload, title) {
     close();
     let wall = null;
@@ -28,7 +31,7 @@
     const slots = wall?.state?.slots || [];
     const live = wall?.state?.mode === 'grid' ? (wall.layouts?.[wall.state.layout]?.slots || 1) : 0;
     menu = document.createElement('div'); menu.className = 'watch-menu'; menu.setAttribute('role', 'menu');
-    menu.innerHTML = `<p>Play ${esc(title)} on</p>` + [0, 1, 2, 3].map(i => {
+    menu.innerHTML = (payload.broadcast ? `<p>Tune to ${esc(payload.broadcast)} for ${esc(title)} on</p><p class="watch-note">Opens the channel listed for this game, not the game itself. A local station may be showing another game.</p>` : `<p>Play ${esc(title)} on</p>`) + [0, 1, 2, 3].map(i => {
       const s = slots[i], now = i < live && s ? (s.link ? 'game link' : names[s.service] || '') : 'off';
       return `<button role="menuitem" data-slot="${i}">Screen ${i + 1}<small>${esc(now)}</small></button>`;
     }).join('');
@@ -43,7 +46,8 @@
       try {
         const res = await fetch('/api/wall/watch', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({...payload, slot: Number(b.dataset.slot)})});
         const d = await res.json();
-        toast(res.ok ? `▶ ${d.label} on screen ${d.screen}` : d.error);
+        toast(!res.ok ? d.error : d.kind === 'network' ? `▶ ${d.label} on screen ${d.screen}. That's the channel: check it's showing ${title}.`
+          : d.kind === 'service' ? `▶ ${d.label} on screen ${d.screen}. Find ${title} in the app.` : `▶ ${d.label} on screen ${d.screen}`);
         document.dispatchEvent(new CustomEvent('wall-changed'));
       } catch { toast('The Mini didn’t respond.'); }
     });

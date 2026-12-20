@@ -204,7 +204,7 @@ The first time each service opens, you may need to click into its window with th
 
 ### Playback: rewind, pause, live and captions
 
-**Playback** controls the screen that has the sound (shown as "Screen 2 · YouTube TV").
+**Playback** controls the screen that has the sound (shown as "Screen 2 · CBS (KHOU 11) (with sound)"). To control another screen without moving the sound, tap its number in the row above the buttons; **🔊 Sound** goes back to following the sound. Your phone remembers the choice.
 
 | Button | Does |
 |---|---|
@@ -214,19 +214,19 @@ The first time each service opens, you may need to click into its window with th
 | **● Go to live** | Jump back to live after rewinding |
 | **CC on / off** | Captions on or off |
 
-A status line underneath shows where you are, such as "Playing · 0:45 behind live" or "Captions on". Captions switch directly on YouTube TV and YouTube. Some services keep captions in a menu; the remote tells you when that's the case, and you set them with the Mac's mouse instead.
+A status line underneath shows where you are, such as "Screen 2 · Playing · 0:45 behind live" or "Captions on". YouTube TV doesn't always tell Chrome how far behind live you are. When it doesn't, a saved channel shows just "Playing · live", and any other YouTube TV stream shows only "Playing" rather than a made-up time. Captions switch directly on YouTube TV and YouTube. Some services keep captions in a menu; the remote tells you when that's the case, and you set them with the Mac's mouse instead.
 
 ### Odds on screen
 
 Each game on the wall can show a live **win-chance chart** in a corner of its screen: both teams' chances over the game, in team colors, with the current percentages at the end of the lines. The numbers come from Polymarket's prediction markets (public prices, no account needed).
 
 - **Which game:** YouTube TV tells Chrome the channel ("FOX 26", "NFL ST - CBS"), not the game, so Sportsboard looks for the matchup ("Jets at Patriots") on the page, then the game you picked with a **📺** button, then the channel's network when only one game is live on it. To choose yourself, use the **Chart:** menu under each screen in **Odds on screen** on the remote: pick any of today's games and that screen shows its chart, whatever the stream says, until you set it back to **Chart: automatic** or change the screen's channel from the remote. A game that runs past its time slot keeps its chart (YouTube TV's page has moved on to the next program by then) until it ends or you change the channel.
-- **Delay:** market prices move about 10–20 seconds before the TV shows the play, so the chart runs behind live. Set the delay with **−5 / −1 / +1 / +5** under **Odds on screen** (default 20 s). Wait for a big play: if the chart moves before you see it, add delay; if after, take some away. Pausing or rewinding a game adds to the delay automatically.
+- **Delay:** market prices move about 10–20 seconds before the TV shows the play, so the chart runs behind live. Set the delay with **−5 / −1 / +1 / +5** under **Odds on screen** (default 20 s). Wait for a big play: if the chart moves before you see it, add delay; if after, take some away. Pausing or rewinding a game adds to the delay automatically, when the service says how far behind live it is (YouTube TV sometimes doesn't).
 - **Move it:** if the chart covers the score or anything else you want to see, tap **↖ ↗ ↙ ↘** under that screen in **Odds on screen** to put it in another corner. **✕** hides the chart on that screen only. Each screen keeps its own corner.
 - **Size:** **Small**, **Medium** or **Large** sets the size on every screen. Medium is a quarter of the game's width.
 - **Off:** untick **Win-chance chart on each game**.
 
-Only games with a Polymarket market get a chart. Most NFL, college football, NBA, NHL and MLB games have one; smaller games may not.
+Only games with a Polymarket market get a chart. Most NFL, college football, NBA, NHL and MLB games have one; smaller games may not. If a league's scores aren't coming through, **Odds on screen** says so ("NBA scores unavailable right now"), since its games can't be matched until they're back, and older scores are marked with the time they're from.
 
 ### Layouts and swapping
 
@@ -261,8 +261,8 @@ The channel now appears under **My channels**. Tap it to send that channel to an
 
 Every live or upcoming game shows its network, in the remote's **Games today** list and in the TV column of the scoreboard. Tap it, then pick a screen:
 
-- **A network you saved as a preset** (ESPN, say) plays on that screen.
-- **Peacock, Prime, Apple TV or Paramount+** opens that app on the screen.
+- **A network you saved as a preset** (ESPN, say) plays that **channel** on the screen. It's the channel the listing names, not the game itself: a local station (CBS, FOX) may be showing a different game where you are, so check the screen.
+- **Peacock, Prime, Apple TV or Paramount+** opens that app on the screen; find the game there.
 
 The chosen screen also gets the sound.
 

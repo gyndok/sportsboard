@@ -225,9 +225,11 @@ function sanitizeConfig(saved) {
 }
 
 let todaysGames = async () => ({});
-export async function initWall({port, games}) {
+let scoresHealth = () => null; // which leagues' scores failed or are old (server.mjs feedHealth)
+export async function initWall({port, games, health}) {
   base = `http://127.0.0.1:${port}`;
   if (games) todaysGames = games;
+  if (health) scoresHealth = health;
   const loadedConfig = await loadJson(CONFIG_FILE);
   if (loadedConfig) {
     config = sanitizeConfig(loadedConfig.value);
@@ -411,6 +413,21 @@ if(!t){t=document.createElement('meta');t.name='theme-color';t.dataset.wall='1';
 t.content='#000000';
 ${YT_JS}
 return 'ok';})()`;
+// How live a page's main video is, inside the page: sbLive(video, ctx) gives
+// {live: true | false | null (can't tell), behind: seconds behind live or null}. A live stream
+// usually reports an endless length. YouTube TV's live channels don't: they report a fixed
+// length of many hours, so there it asks YouTube's own player when the page has one, and
+// otherwise counts a saved channel (ctx.channel) as live, with the distance unknown. Elsewhere
+// a finite length is a recording. Shared by the playback controls and the odds chart.
+export const LIVE_FN = `const sbLive=(v,ctx)=>{const h=location.hostname,tv=h==='tv.youtube.com';
+const p=/(^|\\.)youtube\\.com$/.test(h)?[...document.querySelectorAll('#movie_player,.html5-video-player')].find(x=>typeof x.getVideoData==='function'||typeof x.getProgressState==='function')||null:null;
+let live=v.duration===Infinity?true:null,behind=null,ps=null;
+if(live===null&&p&&p.getVideoData){try{const d=p.getVideoData();if(d&&typeof d.isLive==='boolean')live=d.isLive}catch(e){}}
+if(live===null)live=tv?(ctx&&ctx.channel?true:null):false;
+if(live===true){if(tv&&p&&p.getProgressState){try{ps=p.getProgressState()}catch(e){}}
+ if(ps&&isFinite(ps.seekableEnd)&&isFinite(ps.current)&&ps.seekableEnd>0)behind=Math.max(0,Math.round(ps.seekableEnd-ps.current));
+ else if(!tv&&v.seekable&&v.seekable.length)behind=Math.max(0,Math.round(v.seekable.end(v.seekable.length-1)-v.currentTime))}
+return {live,behind,p}};`;
 // Playback controls from the remote, run inside one stream's page. They work on the
 // page's own <video>, so seeking, pausing and jumping to live behave the same on every
 // service; YouTube's own player API is used when it's there. Captions: the CC button on
@@ -418,13 +435,12 @@ return 'ok';})()`;
 // caption tracks elsewhere. A service whose captions live in a menu says so instead of
 // opening a menu nobody can close from the couch. Returns a small status report.
 export const PLAY_ACTIONS = ['back30', 'back10', 'toggle', 'fwd10', 'fwd30', 'live', 'cc', 'status'];
-export const PLAY_JS = `(()=>{const act=__ACT__;
+export const PLAY_JS = `(()=>{const act=__ACT__,ctx=__CTX__,diag=__DIAG__;${LIVE_FN}
 const host=location.hostname,tvyt=host==='tv.youtube.com',yt=/(^|\\.)youtube\\.com$/.test(host)&&!tvyt?document.querySelector('#movie_player'):null;
 const area=x=>{const r=x.getBoundingClientRect();return r.width*r.height};
 const v=[...document.querySelectorAll('video')].filter(x=>x.readyState>0||x.currentSrc).sort((a,b)=>area(b)-area(a))[0];
 if(!v)return JSON.stringify({ok:false,error:'No video is playing on that screen.'});
 const range=()=>{const s=v.seekable;return s&&s.length?[s.start(0),s.end(s.length-1)]:[0,isFinite(v.duration)?v.duration:v.currentTime]};
-const isLive=()=>v.duration===Infinity||!!(yt&&yt.getVideoData&&(yt.getVideoData()||{}).isLive);
 const play=()=>{if(yt&&yt.playVideo)yt.playVideo();else{const q=v.play();if(q&&q.catch)q.catch(()=>{})}};
 const seek=d=>{if(yt&&yt.seekTo&&yt.getCurrentTime){yt.seekTo(Math.max(0,yt.getCurrentTime()+d),true);return}const r=range();v.currentTime=Math.max(r[0],Math.min(r[1]-1,v.currentTime+d))};
 const label=e=>(e.getAttribute('aria-label')||'')+' '+(e.getAttribute('title')||'');
@@ -440,18 +456,33 @@ const captions=()=>{
 const out={ok:true};
 if(act==='back30')seek(-30);else if(act==='back10')seek(-10);else if(act==='fwd10')seek(10);else if(act==='fwd30')seek(30);
 else if(act==='toggle'){if(v.paused)play();else if(yt&&yt.pauseVideo)yt.pauseVideo();else v.pause()}
-else if(act==='live'){const badge=yt&&document.querySelector('.ytp-live-badge');if(badge&&isLive())badge.click();else{const r=range();v.currentTime=Math.max(r[0],r[1]-2)}if(v.paused)play()}
+else if(act==='live'){const L=sbLive(v,ctx),badge=yt&&document.querySelector('.ytp-live-badge'),liveBtn=tvyt&&[...document.querySelectorAll('button,[role=button]')].find(e=>/^\\s*(go to |jump to |watch )?live\\s*$/i.test(e.getAttribute('aria-label')||e.textContent||''));
+ if(badge&&L.live)badge.click();else if(tvyt&&L.p&&typeof L.p.seekToLiveHead==='function')L.p.seekToLiveHead();else if(liveBtn)liveBtn.click();else{const r=range();v.currentTime=Math.max(r[0],r[1]-2)}if(v.paused)play()}
 else if(act==='cc'){out.cc=captions();if(out.cc==='none'){out.ok=false;out.error="This service's captions can't be switched from the remote. Use its own CC menu."}}
-const r=range();out.live=isLive();out.paused=v.paused;out.behind=out.live?Math.max(0,Math.round(r[1]-v.currentTime)):null;
-out.position=Math.round(v.currentTime);out.duration=isFinite(v.duration)?Math.round(v.duration):null;
+const st=sbLive(v,ctx);out.live=st.live;out.behind=st.behind;out.paused=v.paused;
+out.position=Math.round(v.currentTime);out.duration=st.live===false&&isFinite(v.duration)?Math.round(v.duration):null;
+// Asked for by the remote's status check only: what this YouTube TV page offers for live state.
+if(diag&&tvyt){const ps=st.p&&st.p.getProgressState?(()=>{try{return st.p.getProgressState()}catch(e){return null}})():null;
+ out.diag={api:st.p?['getVideoData','getProgressState','isAtLiveHead','seekToLiveHead','getCurrentTime','getDuration'].filter(k=>typeof st.p[k]==='function'):null,
+  progress:ps?Object.fromEntries(Object.entries(ps).filter(([k,x])=>typeof x==='number'||typeof x==='boolean')):null,
+  seekable:v.seekable&&v.seekable.length?[v.seekable.start(0),v.seekable.end(v.seekable.length-1)].map(Math.round):null,
+  buffered:v.buffered&&v.buffered.length?Math.round(v.buffered.end(v.buffered.length-1)):null,
+  labels:[...document.querySelectorAll('button,[role=button],[aria-label]')].map(e=>((e.getAttribute('aria-label')||e.textContent||'').replace(/\\s+/g,' ').trim())).filter(t=>t&&t.length<50&&/\\blive\\b/i.test(t)).slice(0,8)}}
 return JSON.stringify(out)})()`;
+
+// A screen showing one of the saved channels is a live channel (YouTube TV's watch links
+// carry extra settings after "?", so only the address before it counts).
+const linkPath = u => String(u || '').split(/[?#]/)[0].replace(/\/+$/, '');
+export function isSavedChannel(link, channels = config.channels) { const l = linkPath(link); return !!l && channels.some(c => linkPath(c.url) === l); }
+export const playScript = (action, slot, diag = false) => PLAY_JS.replace('__ACT__', JSON.stringify(action))
+  .replace('__CTX__', JSON.stringify({channel: isSavedChannel(slot?.link)})).replace('__DIAG__', String(!!diag));
 
 // ---------- odds chart over each game ----------
 const oddsLook = uid => ({corner: config.odds.corners?.[uid] || 'tl', size: ODDS_SIZES[config.odds.size] || 0.25});
 // Runs inside a stream page: reports what it's playing (the media title the page gives
 // Chrome, and how far behind live the video is) and draws or removes the chart. Built
 // with DOM calls, not innerHTML, because YouTube's pages only accept trusted HTML.
-export const ODDS_JS = `(()=>{const d=__DATA__;
+export const ODDS_JS = `(()=>{const d=__DATA__;${LIVE_FN}
 const md=navigator.mediaSession&&navigator.mediaSession.metadata;const title=md?String(md.title||''):'';
 const seen=new Set(),cands=[],add=s=>{s=String(s||'').replace(/\\s+/g,' ').trim();if(s&&s.length<=120&&!seen.has(s)){seen.add(s);cands.push(s)}};
 if(md){add(md.title);add(md.artist);add(md.album)}add(window.__wallOrigTitle);
@@ -459,7 +490,7 @@ const mre=/\\s(?:at|vs\\.?|v\\.?|@)\\s/i;
 for(const e of document.querySelectorAll('[class*="title" i],[id*="title" i],[class*="metadata" i],[aria-label],h1,h2,h3')){if(cands.length>=14)break;const a=e.getAttribute('aria-label');const t=a&&!e.children.length?a:(e.children.length>8?'':e.textContent||'');if(t.length<=120&&mre.test(t))add(t)}
 const area=x=>{const r=x.getBoundingClientRect();return r.width*r.height};
 const v=[...document.querySelectorAll('video')].filter(x=>x.readyState>0||x.currentSrc).sort((a,b)=>area(b)-area(a))[0];
-let behind=null;if(v&&v.duration===Infinity&&v.seekable&&v.seekable.length)behind=Math.max(0,Math.round(v.seekable.end(v.seekable.length-1)-v.currentTime));
+const behind=v?sbLive(v,null).behind:null;
 const out=JSON.stringify({title,cands,behind,paused:v?v.paused:null});
 let box=document.getElementById('sb-odds');
 if(!d){if(box)box.remove();return out}
@@ -1240,7 +1271,7 @@ export async function handleWall(req, res, url, port) {
       if (!localWrite(req)) { send(res, 403, {error: 'Forbidden'}); return true; }
     }
     if (p === '/api/wall' && req.method === 'GET') {
-      send(res, 200, {odds: {...config.odds, screens: oddsStatus}, state: publicState(), soundHelper: helperActive(), helperVersion, canRestart: underService(), started: BOOT, calmTimes: calmInfo(), calmBroken: brokenList(), calmStuck: stuckNow(), election: electionOn() ? {name: config.election.name, url: config.election.url} : null, services: allServices(), channels: config.channels, scenes: config.scenes, layouts: LAYOUTS, scene: sceneNow(), remoteUrls: lanAddresses(port), aerialCount: (await aerials()).length,
+      send(res, 200, {odds: {...config.odds, screens: oddsStatus, scores: config.odds.on ? scoresHealth() : null}, state: publicState(), soundHelper: helperActive(), helperVersion, canRestart: underService(), started: BOOT, calmTimes: calmInfo(), calmBroken: brokenList(), calmStuck: stuckNow(), election: electionOn() ? {name: config.election.name, url: config.election.url} : null, services: allServices(), channels: config.channels, scenes: config.scenes, layouts: LAYOUTS, scene: sceneNow(), remoteUrls: lanAddresses(port), aerialCount: (await aerials()).length,
         displays: (await listDisplays(20000)).map(({id, name, primary, frame}) => ({id, name, primary, width: Math.round(frame.width), height: Math.round(frame.height)}))});
     } else if (p === '/api/wall/audio') {
       // Only the Sportsboard Sound extension counts as "the helper is running".
@@ -1287,17 +1318,17 @@ export async function handleWall(req, res, url, port) {
       send(res, 200, {channels: config.channels});
     } else if (p === '/api/wall/playback' && req.method === 'POST') {
       // Rewind, fast-forward, pause, live and captions for one screen: the one you're
-      // listening to unless the remote names another.
+      // listening to unless the remote names another (its playback target).
       const b = await readBody(req);
       if (!PLAY_ACTIONS.includes(b.action)) return send(res, 400, {error: 'Unknown playback control.'}), true;
       if (b.screen != null && typeof b.screen !== 'string') return send(res, 400, {error: 'Bad screen.'}), true;
       if (state.mode !== 'grid') return send(res, 409, {error: 'Playback controls work in Game day.'}), true;
       const shown = visibleSlots(), uid = b.screen ?? state.audio, slot = shown.find(s => s.uid === uid);
-      if (!slot || !isGame(slot)) return send(res, 409, {error: 'Pick a screen with sound (🔊) to control it.'}), true;
+      if (!slot || !isGame(slot)) return send(res, 409, {error: b.screen != null ? 'That screen isn\'t showing a game right now.' : 'Pick a screen to control: one with sound (🔊), or a screen number under Playback.'}), true;
       const id = state.windows[`slot:${uid}`];
       if (!id || process.platform !== 'darwin' || TESTING) return send(res, 409, {error: 'That screen isn\'t open on the TV right now.'}), true;
       let d;
-      try { d = await osa(`return chrome.windows.byId(arg.id).activeTab.execute({javascript: arg.js});`, {id, js: PLAY_JS.replace('__ACT__', JSON.stringify(b.action))}); }
+      try { d = await osa(`return chrome.windows.byId(arg.id).activeTab.execute({javascript: arg.js});`, {id, js: playScript(b.action, slot, b.diag === true && b.action === 'status')}); }
       catch (e) {
         return send(res, 502, {error: /JavaScript|Apple ?Events|not allowed/i.test(e.message) ? 'Turn on Chrome › View › Developer › Allow JavaScript from Apple Events on the Mini.' : 'That screen didn\'t respond.'}), true;
       }
@@ -1370,14 +1401,16 @@ export async function handleWall(req, res, url, port) {
       await saveConfig();
       if (!next.on) oddsDraw.clear();
       oddsTick().catch(() => {});
-      send(res, 200, {odds: {...config.odds, screens: oddsStatus}});
+      send(res, 200, {odds: {...config.odds, screens: oddsStatus, scores: config.odds.on ? scoresHealth() : null}});
     } else if (p === '/api/wall/watch' && req.method === 'POST') {
       const b = await readBody(req);
       const slotIndex = Number(b.slot);
       if (!Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex > 3) return send(res, 400, {error: 'Pick screen 1–4.'}), true;
       let target = null;
-      if (b.channel) { const ch = config.channels.find(c => c.id === b.channel); if (ch) target = {service: 'youtubetv', link: ch.url, label: ch.name}; }
-      else if (b.broadcast) target = resolveBroadcast(b.broadcast);
+      // What a game's chip opens is the network the listing gives (a saved channel) or the
+      // streaming app, never the game itself: `kind` lets the remote say so.
+      if (b.channel) { const ch = config.channels.find(c => c.id === b.channel); if (ch) target = {service: 'youtubetv', link: ch.url, label: ch.name, kind: 'channel'}; }
+      else if (b.broadcast) { target = resolveBroadcast(b.broadcast); if (target) target.kind = target.link ? 'network' : 'service'; }
       if (!target) return send(res, 404, {error: `No saved channel for ${String(b.broadcast || 'that').slice(0, 40)}. Tune a screen to it in YouTube TV, then tap 💾 on that screen in the remote.`}), true;
       await exclusive(async () => {
         const slots = state.slots.map(s => ({...s}));
@@ -1394,7 +1427,7 @@ export async function handleWall(req, res, url, port) {
         state = next;
         await applyNow().catch(async e => { state.warnings = [`The TV couldn't be updated: ${e.message}`]; await saveState(); });
       });
-      send(res, 200, {state: publicState(), label: target.label, screen: slotIndex + 1});
+      send(res, 200, {state: publicState(), label: target.label, kind: target.kind, screen: slotIndex + 1});
     } else if (p === '/api/wall/scene' && req.method === 'POST') {
       const b = await readBody(req);
       if (b.remove) {

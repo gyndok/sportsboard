@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from '../server.mjs';
-import {PAGE_JS, YT_JS, PLAY_JS, PLAY_ACTIONS, ODDS_JS} from '../wall.mjs';
+import {PAGE_JS, YT_JS, PLAY_JS, PLAY_ACTIONS, ODDS_JS, LIVE_FN, playScript, isSavedChannel} from '../wall.mjs';
 import os from 'node:os';
 import {mkdtemp, mkdir, writeFile} from 'node:fs/promises';
 import path from 'node:path';
@@ -42,15 +42,17 @@ test('games route to saved channels or streaming apps', () => withServer(async b
   assert.match((await r.json()).error, /No saved channel/);
   r = await post('/api/wall/watch', {broadcast: 'FS1 / Peacock', slot: 1});
   assert.equal(r.status, 200);
-  assert.equal((await r.json()).label, 'Peacock');
+  let d = await r.json();
+  assert.equal(d.label, 'Peacock'); assert.equal(d.kind, 'service', 'a streaming app opens at its home screen, not at the game');
   r = await post('/api/wall/channel', {name: 'FS1', aliases: 'Fox Sports 1', url: 'https://tv.youtube.com/watch/example'});
   assert.equal(r.status, 200);
   r = await post('/api/wall/watch', {broadcast: 'FOX SPORTS 1', slot: 2});
-  const d = await r.json();
-  assert.equal(d.label, 'FS1');
+  d = await r.json();
+  assert.equal(d.label, 'FS1'); assert.equal(d.kind, 'network', 'the network the listing names, which may be on another game locally');
   assert.equal(d.state.slots[2].link, 'https://tv.youtube.com/watch/example');
   assert.equal(d.state.audio, d.state.slots[2].uid);
   assert.equal((await post('/api/wall/watch', {broadcast: 'FS1', slot: 9})).status, 400);
+  assert.equal((await (await post('/api/wall/watch', {channel: 'fs1', slot: 0})).json()).kind, 'channel', 'a channel picked by name');
   assert.equal((await post('/api/wall/channel', {name: 'Bad', url: 'javascript:alert(1)'})).status, 400);
   await post('/api/wall/channel', {remove: 'fs1'});
 }));
@@ -255,7 +257,7 @@ test('the page script compiles and only reshapes regular YouTube pages', () => {
 
 test('playback controls: valid actions only, and only for a Game day screen', () => withServer(async base => {
   const post = (path, body) => fetch(base + path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
-  for (const a of PLAY_ACTIONS) assert.doesNotThrow(() => new Function('return ' + PLAY_JS.replace('__ACT__', JSON.stringify(a))), a);
+  for (const a of PLAY_ACTIONS) assert.doesNotThrow(() => new Function('return ' + playScript(a, {link: ''}, true)), a);
   assert.equal((await fetch(base + '/api/wall/playback')).status, 405);
   assert.equal((await post('/api/wall/playback', {action: 'explode'})).status, 400);
   assert.equal((await post('/api/wall/playback', {action: 'toString'})).status, 400);
@@ -643,4 +645,70 @@ test('election results: civicAPI’s live counts over the tracker’s races, whe
   assert.deepEqual(civicSearches({}).map(x => x.what), ['Senate'], 'before the tracker has loaded');
   const old = [...civicMerge(new Map(), civic, Date.parse('2026-11-04T01:00:00Z')).values()];
   assert.deepEqual(electionBoard(data, old), electionBoard(data), 'older than the tracker: ignored');
+});
+
+// A pretend stream page for the playback and odds scripts: one <video>, maybe YouTube's player
+// element, maybe some buttons. Runs the script the way Chrome would and returns its report.
+function fakePage({host = 'tv.youtube.com', video = {}, player = null, buttons = []} = {}) {
+  const v = {readyState: 4, currentSrc: 'blob:x', paused: false, currentTime: 0, duration: 100, textTracks: [],
+    getBoundingClientRect: () => ({width: 1920, height: 1080}), play() { this.paused = false; }, pause() { this.paused = true; }, ...video};
+  if (!v.seekable) v.seekable = {length: 1, start: () => 0, end: () => (Number.isFinite(v.duration) ? v.duration : v.liveEdge)};
+  if (!v.buffered) v.buffered = {length: 0};
+  const document = {
+    querySelectorAll: sel => sel === 'video' ? [v] : /movie_player|html5-video-player/.test(sel) ? (player ? [player] : []) : /button/.test(sel) ? buttons : [],
+    querySelector: sel => sel === '#movie_player' && host !== 'tv.youtube.com' ? player : null,
+    getElementById: () => null, activeElement: null, body: {dispatchEvent() {}}, documentElement: {appendChild() {}}
+  };
+  const run = js => JSON.parse(new Function('document', 'location', 'KeyboardEvent', 'navigator', 'window', 'return ' + js)(document, {hostname: host}, class {}, {}, {}));
+  return {v, run, play: (action, slot = {link: ''}, diag = false) => run(playScript(action, slot, diag)), odds: () => run(ODDS_JS.replace('__DATA__', 'null'))};
+}
+const button = label => ({clicks: 0, getAttribute: k => (k === 'aria-label' ? label : null), textContent: label, click() { this.clicks++; }});
+
+test('live status: YouTube TV live channels report a fixed length, so they are not taken for recordings', () => {
+  const channels = [{url: 'https://tv.youtube.com/watch/TnALcz_DD0o'}];
+  assert.equal(isSavedChannel('https://tv.youtube.com/watch/TnALcz_DD0o?vp=0gEEEgIwAQ%3D%3D', channels), true, 'the settings after "?" don\'t matter');
+  assert.equal(isSavedChannel('https://tv.youtube.com/watch/other', channels), false);
+  assert.equal(isSavedChannel('', channels), false);
+  // As seen on the wall: a live game on YouTube TV with a 14-hour, fixed duration and no player API.
+  const dvr = {duration: 50390, currentTime: 47559};
+  let r = fakePage({video: dvr}).play('status', {link: ''});
+  assert.equal(r.live, null, 'can\'t tell: no player to ask and not a saved channel');
+  assert.equal(r.behind, null); assert.equal(r.duration, null, 'the 14-hour length isn\'t shown as if it were a recording');
+  r = fakePage({video: dvr}).run(PLAY_JS.replace('__ACT__', '"status"').replace('__CTX__', '{"channel":true}').replace('__DIAG__', 'false'));
+  assert.equal(r.live, true, 'a saved channel is live'); assert.equal(r.behind, null, 'but how far behind is unknown');
+  // YouTube's player on the page knows: live, and 90 s behind its live edge.
+  const player = {getVideoData: () => ({isLive: true}), getProgressState: () => ({current: 47559, seekableEnd: 47649})};
+  r = fakePage({video: dvr, player}).play('status');
+  assert.equal(r.live, true); assert.equal(r.behind, 90);
+  assert.equal(fakePage({video: dvr, player}).odds().behind, 90, 'the odds chart waits for the picture too');
+  // A YouTube TV recording: the player says it isn't live.
+  r = fakePage({video: {duration: 3600, currentTime: 600}, player: {getVideoData: () => ({isLive: false})}}).play('status');
+  assert.equal(r.live, false); assert.equal(r.duration, 3600); assert.equal(r.behind, null);
+});
+
+test('live status elsewhere: an endless stream is live, a finite one is a recording', () => {
+  let r = fakePage({host: 'www.peacocktv.com', video: {duration: Infinity, liveEdge: 5000, currentTime: 4950}}).play('status');
+  assert.equal(r.live, true); assert.equal(r.behind, 50); assert.equal(r.duration, null);
+  assert.equal(fakePage({host: 'www.peacocktv.com', video: {duration: Infinity, liveEdge: 5000, currentTime: 4950}}).odds().behind, 50);
+  r = fakePage({host: 'www.peacocktv.com', video: {duration: 7200, currentTime: 125}}).play('status');
+  assert.equal(r.live, false); assert.equal(r.behind, null); assert.equal(r.duration, 7200); assert.equal(r.position, 125);
+  assert.equal(fakePage({host: 'www.peacocktv.com', video: {duration: 7200, currentTime: 125}}).odds().behind, null, 'a recording has no live edge to wait for');
+  r = fakePage({host: 'www.youtube.com', video: {duration: 900, currentTime: 10}, player: {getVideoData: () => ({isLive: false})}}).play('status');
+  assert.equal(r.live, false, 'a YouTube video');
+});
+
+test('Go to live on YouTube TV: its player\'s own jump, else its LIVE button; status after says where it landed', () => {
+  const ps = {current: 40000, seekableEnd: 40600};
+  const player = {getVideoData: () => ({isLive: true}), getProgressState: () => ({...ps}), seekToLiveHead() { ps.current = ps.seekableEnd; }};
+  const page = fakePage({video: {duration: 50390, currentTime: 40000, paused: true}, player});
+  let r = page.play('live');
+  assert.equal(r.behind, 0, 'at live after the jump'); assert.equal(page.v.paused, false, 'and playing');
+  const live = button('LIVE'), other = button('Live chat');
+  const page2 = fakePage({video: {duration: 50390, currentTime: 40000}, buttons: [other, live]});
+  page2.play('live', {link: ''});
+  assert.equal(live.clicks, 1, 'clicks YouTube TV\'s LIVE button'); assert.equal(other.clicks, 0);
+  assert.equal(page2.v.currentTime, 40000, 'and doesn\'t seek to the end of the 14-hour timeline');
+  const diag = fakePage({video: {duration: 50390, currentTime: 40000}, player, buttons: [live]}).play('status', {link: ''}, true).diag;
+  assert.deepEqual(diag.api, ['getVideoData', 'getProgressState', 'seekToLiveHead']);
+  assert.deepEqual(diag.labels, ['LIVE']); assert.equal(diag.progress.seekableEnd, 40600);
 });

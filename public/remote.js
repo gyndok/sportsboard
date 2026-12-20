@@ -2,6 +2,10 @@ const $ = s => document.querySelector(s);
 const isGame = slot => slot.service !== 'sportsboard' && slot.service !== 'election'; // screens with sound and playback
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 let wall = null, busy = false;
+// Which screen the Playback row controls: 'sound' follows the screen you hear (the default),
+// or a screen's uid. Remembered on this phone only.
+let pbTarget = 'sound';
+try { pbTarget = localStorage.getItem('sportsboard.pbTarget') || 'sound'; } catch {}
 
 const layoutIcons = {
   single: ['0/0/2/2'], side: ['0/0/2/1', '0/1/2/2'], three: ['0/0/1/1', '0/1/1/2', '1/0/2/2'],
@@ -66,12 +70,17 @@ function render() {
   $('#swap-wrap').hidden = !mainLayout;
   if (mainLayout) $('#swap-bar').innerHTML = showing.slice(1).map((slot, i) => !isGame(slot) ? '' :
     `<button data-promote="${slot.uid}"><b>⇱ ${i + 2}</b><small>${esc(what(slot))}</small></button>`).join('');
-  // Playback controls follow the screen you're listening to.
+  // Playback controls follow the screen you're listening to, unless you pick a screen for them.
+  const games = showing.map((slot, i) => ({slot, i})).filter(x => isGame(x.slot));
+  if (pbTarget !== 'sound' && !games.some(x => x.slot.uid === pbTarget)) pbTarget = 'sound'; // that screen is gone
   const heard = showing.findIndex(slot => slot.uid === s.audio && isGame(slot));
+  const ctl = pbTarget === 'sound' ? heard : showing.findIndex(slot => slot.uid === pbTarget);
   $('#pb-wrap').hidden = s.mode !== 'grid';
-  $('#pb-target').textContent = heard >= 0 ? `Screen ${heard + 1} · ${what(showing[heard])}` : '';
-  document.querySelectorAll('#pb button').forEach(b => { b.disabled = heard < 0; });
-  if (heard < 0) $('#pb-status').textContent = 'Pick a screen with sound (🔊) to control it.';
+  $('#pb-pick').innerHTML = games.length > 1 ? `<button data-pbt="sound" aria-pressed="${pbTarget === 'sound'}">🔊 Sound</button>` +
+    games.map(x => `<button data-pbt="${x.slot.uid}" aria-pressed="${pbTarget === x.slot.uid}" aria-label="Screen ${x.i + 1}">${x.i + 1}</button>`).join('') : '';
+  $('#pb-target').textContent = ctl >= 0 ? `Screen ${ctl + 1} · ${what(showing[ctl])}${pbTarget === 'sound' ? ' (with sound)' : ''}` : '';
+  document.querySelectorAll('#pb button').forEach(b => { b.disabled = ctl < 0; });
+  if (ctl < 0) $('#pb-status').textContent = 'Pick a screen to control: one with sound (🔊), or a screen number above.';
   else if ($('#pb-status').textContent.startsWith('Pick a screen')) $('#pb-status').textContent = '';
   $('#sound-hint').hidden = !!wall.soundHelper || s.mode !== 'grid';
   $('#sound-hint').textContent = 'Sound switching is in basic mode. Install the Sportsboard Sound helper in Chrome on the Mini so only the chosen screen ever plays (see README).';
@@ -144,16 +153,23 @@ function renderOdds() {
   const corners = x => `<span class="corners" role="group" aria-label="Where the chart goes on screen ${x.screen}">${[['tl', '↖', 'Top left'], ['tr', '↗', 'Top right'], ['bl', '↙', 'Bottom left'], ['br', '↘', 'Bottom right'], ['off', '✕', 'Hide on this screen']]
     .map(([c, icon, name]) => `<button data-corner="${c}" data-screen="${esc(x.uid)}" aria-pressed="${(x.corner || 'tl') === c}" aria-label="${name}" title="${name}">${icon}</button>`).join('')}</span>`;
   const pick = x => `<select data-link="${esc(x.uid)}" aria-label="Game for the chart on screen ${x.screen}"><option value="">Chart: automatic</option>${liveGames.map(e => `<option value="${esc(e.league)}:${esc(e.id)}" ${x.hand && x.hand === `${e.league}:${e.id}` ? 'selected' : ''}>Chart: ${esc(e.teams.map(t => t.abbr).join(' @ '))}${e.state === 'in' ? '' : ' · ' + esc(new Date(e.date).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}))}</option>`).join('')}</select>`;
-  $('#odds-screens').innerHTML = o.on ? (o.screens || []).map(x => {
+  // Scores the chart matches games against: a league that failed can't be matched at all, and
+  // old scores can miss a game that just started.
+  const h = o.scores, tm = t => new Date(t).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
+  const feedNote = o.on && h && (h.failed?.length || h.stale?.length) ? `<p class="warn">${[h.failed?.length ? `${h.failed.join(', ')} scores unavailable right now, so those games can't be matched` : '',
+    ...(h.stale || []).map(x => `${x.league} scores from ${tm(x.updated)}`)].filter(Boolean).map(esc).join(' · ')}</p>` : '';
+  const oldFor = league => (h?.stale || []).find(x => x.league === league);
+  $('#odds-screens').innerHTML = feedNote + (o.on ? (o.screens || []).map(x => {
     if (!x.game) {
       const seen = (x.seen || []).filter(t => t !== x.title);
-      return `<p>Screen ${x.screen} · <small>${x.title ? `no game found in “${esc(x.title)}”` : 'no title from this stream'}${seen.length ? ` (also saw: ${seen.map(t => `“${esc(t)}”`).join(', ')})` : ''}</small>${pick(x)}${corners(x)}</p>`;
+      return `<p>Screen ${x.screen} · <small>${x.title ? `no game found in “${esc(x.title)}”` : 'no title from this stream'}${seen.length ? ` (also saw: ${seen.map(t => `“${esc(t)}”`).join(', ')})` : ''}${h?.failed?.length ? ` · ${esc(h.failed.join(', '))} scores unavailable` : ''}</small>${pick(x)}${corners(x)}</p>`;
     }
     const [a, h] = x.game.split(' @ ');
     const odds = x.chance ? `${esc(a)} ${pc(x.chance.away)}% · ${esc(h)} ${pc(x.chance.home)}%` : x.market ? 'waiting for prices' : 'no Polymarket market for this game';
     const via = {picked: x.hand ? ' · set by hand' : ' · picked from Games', network: ` · only game live on ${esc(x.title)}`, kept: ' · still on, past its time slot'}[x.via] || '';
-    return `<p>Screen ${x.screen} · ${esc(x.game)} <small>${x.corner === 'off' ? 'chart hidden · ' : ''}${odds}${x.behind > 3 ? ` · ${x.behind}s behind live` : ''}${via}</small>${pick(x)}${corners(x)}</p>`;
-  }).join('') : '';
+    const old = oldFor(x.league);
+    return `<p>Screen ${x.screen} · ${esc(x.game)} <small>${x.corner === 'off' ? 'chart hidden · ' : ''}${odds}${x.behind > 3 ? ` · ${x.behind}s behind live` : ''}${via}${old ? ` · scores from ${esc(tm(old.updated))}` : ''}</small>${pick(x)}${corners(x)}</p>`;
+  }).join('') : '');
 }
 async function setOdds(body) {
   try {
@@ -325,14 +341,17 @@ const clockText = n => { n = Math.max(0, Math.round(n || 0)); const h = Math.flo
 function playbackText(d, action) {
   if (d.error) return d.error;
   if (action === 'cc') return {on: 'Captions on', off: 'Captions off', switched: 'Captions switched'}[d.cc] || 'Captions switched';
-  const where = d.live ? (d.behind <= 12 ? 'At live' : `${clockText(d.behind)} behind live`) : `${clockText(d.position)}${d.duration ? ' / ' + clockText(d.duration) : ''}`;
-  return `${d.paused ? 'Paused' : 'Playing'} · ${where}`;
+  // Live with a known distance; live but the service won't say how far behind (YouTube TV
+  // without its player's help); a recording; or a stream that won't say which it is.
+  const where = d.live === true ? (d.behind == null ? 'live' : d.behind <= 12 ? 'At live' : `${clockText(d.behind)} behind live`)
+    : d.live === false ? `${clockText(d.position)}${d.duration ? ' / ' + clockText(d.duration) : ''}` : '';
+  return `Screen ${d.screen} · ${d.paused ? 'Paused' : 'Playing'}${where ? ` · ${where}` : ''}`;
 }
 let pbSeq = 0;
 async function playback(action) {
   const seq = ++pbSeq;
   try {
-    const r = await fetch('/api/wall/playback', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action})});
+    const r = await fetch('/api/wall/playback', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(pbTarget === 'sound' ? {action} : {action, screen: pbTarget})});
     const d = await r.json().catch(() => ({error: 'The Mini didn’t respond.'}));
     if (seq === pbSeq) $('#pb-status').textContent = playbackText(r.ok ? d : {error: d.error || 'That didn’t work.'}, action);
     // Seeks settle a moment later; show where the screen ended up (captions keep their message).
@@ -340,6 +359,12 @@ async function playback(action) {
   } catch { if (seq === pbSeq) $('#pb-status').textContent = 'The Mini didn’t respond.'; }
 }
 $('#pb').addEventListener('click', e => { const b = e.target.closest('[data-pb]'); if (b && !b.disabled) playback(b.dataset.pb); });
+$('#pb-pick').addEventListener('click', e => {
+  const b = e.target.closest('[data-pbt]'); if (!b) return;
+  pbTarget = b.dataset.pbt;
+  try { localStorage.setItem('sportsboard.pbTarget', pbTarget); } catch {}
+  $('#pb-status').textContent = ''; render(); playback('status');
+});
 $('#slots').addEventListener('click', e => {
   const b = e.target.closest('button[data-act]'); if (!b) return;
   const uid = b.closest('li').dataset.uid, s = wall.state, slots = slotsCopy();
