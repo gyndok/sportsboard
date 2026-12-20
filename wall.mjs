@@ -456,8 +456,13 @@ const captions=()=>{
 const out={ok:true};
 if(act==='back30')seek(-30);else if(act==='back10')seek(-10);else if(act==='fwd10')seek(10);else if(act==='fwd30')seek(30);
 else if(act==='toggle'){if(v.paused)play();else if(yt&&yt.pauseVideo)yt.pauseVideo();else v.pause()}
-else if(act==='live'){const L=sbLive(v,ctx),badge=yt&&document.querySelector('.ytp-live-badge'),liveBtn=tvyt&&[...document.querySelectorAll('button,[role=button]')].find(e=>/^\\s*(go to |jump to |watch )?live\\s*$/i.test(e.getAttribute('aria-label')||e.textContent||''));
- if(badge&&L.live)badge.click();else if(tvyt&&L.p&&typeof L.p.seekToLiveHead==='function')L.p.seekToLiveHead();else if(liveBtn)liveBtn.click();else{const r=range();v.currentTime=Math.max(r[0],r[1]-2)}if(v.paused)play()}
+else if(act==='live'){const L=sbLive(v,ctx),badge=yt&&document.querySelector('.ytp-live-badge');
+ // YouTube TV: its player's "Forward to live (SHIFT+n)" button, else that shortcut. Never a
+ // control that just says "Live": that is also the Live tab of its menu, which leaves the game.
+ const fwd=tvyt&&[...document.querySelectorAll('button,[role=button]')].find(e=>/^\\s*forward to live\\b/i.test(e.getAttribute('aria-label')||e.getAttribute('title')||e.textContent||''));
+ if(badge&&L.live)badge.click();else if(tvyt&&L.p&&typeof L.p.seekToLiveHead==='function')L.p.seekToLiveHead();else if(fwd)fwd.click();
+ else if(tvyt){const t=document.activeElement||document.body,k={key:'N',code:'KeyN',keyCode:78,which:78,shiftKey:true,bubbles:true,cancelable:true};t.dispatchEvent(new KeyboardEvent('keydown',k));t.dispatchEvent(new KeyboardEvent('keyup',k))}
+ else{const r=range();v.currentTime=Math.max(r[0],r[1]-2)}if(v.paused)play()}
 else if(act==='cc'){out.cc=captions();if(out.cc==='none'){out.ok=false;out.error="This service's captions can't be switched from the remote. Use its own CC menu."}}
 const st=sbLive(v,ctx);out.live=st.live;out.behind=st.behind;out.paused=v.paused;
 out.position=Math.round(v.currentTime);out.duration=st.live===false&&isFinite(v.duration)?Math.round(v.duration):null;
