@@ -1,7 +1,7 @@
 // TV Wall: drives Chrome windows on the Mac mini to tile live streams, show
 // Sportsboard, a scores sidebar, or a calm ambient scene. Controlled from
 // /remote on any phone or laptop on the home network.
-import {execFile} from 'node:child_process';
+import {execFile, spawn} from 'node:child_process';
 import {readFile, writeFile, stat, rename, copyFile} from 'node:fs/promises';
 import {createReadStream} from 'node:fs';
 import {fileURLToPath} from 'node:url';
@@ -192,7 +192,29 @@ async function loadJson(file) {
   return null;
 }
 async function saveConfig() { await writeJsonAtomic(CONFIG_FILE, config); }
+
+// Keep the Mac and its screen awake while the wall shows anything. A sleeping Mac, or just
+// its sleeping display, looks like "no signal" to the TV, and some TVs (Samsung's among them)
+// don't pick the HDMI input back up when it wakes. A playing video keeps the screen on by
+// itself, but a still page (the scoreboard, the Houston view) doesn't. macOS's caffeinate
+// needs no password: -d keeps the display on, -i and -s the Mac (-s on power, as a Mini always
+// is), and -w ends it if Sportsboard stops. Off mode lets the Mac sleep as usual.
+let awake = null;
+export const keepingAwake = () => !!awake;
+function keepAwake(on) {
+  if (TESTING || process.platform !== 'darwin') return;
+  if (on && !awake) {
+    try {
+      awake = spawn('/usr/bin/caffeinate', ['-d', '-i', '-s', '-w', String(process.pid)], {stdio: 'ignore'});
+      awake.on('exit', () => { awake = null; });
+      awake.on('error', e => { console.error(`Couldn't keep the Mac awake: ${e.message}`); awake = null; });
+    } catch (e) { console.error(`Couldn't keep the Mac awake: ${e.message}`); awake = null; }
+  } else if (!on && awake) { awake.kill(); awake = null; }
+}
+setInterval(() => keepAwake(state?.mode !== 'off'), 60e3).unref?.(); // and restart it if something ended it
+
 async function saveState() {
+  keepAwake(state.mode !== 'off');
   state.updated = new Date().toISOString();
   try { await writeJsonAtomic(STATE_FILE, state); } catch (e) { console.error(`Couldn't save wall state: ${e.message}`); }
 }
@@ -239,6 +261,7 @@ export async function initWall({port, games, health}) {
     else await copyFile(CONFIG_FILE, `${CONFIG_FILE}.last-good`).catch(() => {});
   } else await saveConfig().catch(e => console.error(`Couldn't write wall-config.json: ${e.message}`));
   const loaded = await loadJson(STATE_FILE);
+  setTimeout(() => keepAwake(state.mode !== 'off'), 0); // once the saved wall is back
   if (loaded) {
     const saved = loaded.value;
     // Restore field by field: one stale value (say, a pinned scene that was since
@@ -1276,7 +1299,7 @@ export async function handleWall(req, res, url, port) {
       if (!localWrite(req)) { send(res, 403, {error: 'Forbidden'}); return true; }
     }
     if (p === '/api/wall' && req.method === 'GET') {
-      send(res, 200, {odds: {...config.odds, screens: oddsStatus, scores: config.odds.on ? scoresHealth() : null}, state: publicState(), soundHelper: helperActive(), helperVersion, canRestart: underService(), started: BOOT, calmTimes: calmInfo(), calmBroken: brokenList(), calmStuck: stuckNow(), election: electionOn() ? {name: config.election.name, url: config.election.url} : null, services: allServices(), channels: config.channels, scenes: config.scenes, layouts: LAYOUTS, scene: sceneNow(), remoteUrls: lanAddresses(port), aerialCount: (await aerials()).length,
+      send(res, 200, {keptAwake: keepingAwake(), odds: {...config.odds, screens: oddsStatus, scores: config.odds.on ? scoresHealth() : null}, state: publicState(), soundHelper: helperActive(), helperVersion, canRestart: underService(), started: BOOT, calmTimes: calmInfo(), calmBroken: brokenList(), calmStuck: stuckNow(), election: electionOn() ? {name: config.election.name, url: config.election.url} : null, services: allServices(), channels: config.channels, scenes: config.scenes, layouts: LAYOUTS, scene: sceneNow(), remoteUrls: lanAddresses(port), aerialCount: (await aerials()).length,
         displays: (await listDisplays(20000)).map(({id, name, primary, frame}) => ({id, name, primary, width: Math.round(frame.width), height: Math.round(frame.height)}))});
     } else if (p === '/api/wall/audio') {
       // Only the Sportsboard Sound extension counts as "the helper is running".
@@ -1339,6 +1362,13 @@ export async function handleWall(req, res, url, port) {
       }
       if (!isObj(d)) return send(res, 502, {error: 'That screen didn\'t respond.'}), true;
       send(res, d.ok ? 200 : 422, {...d, screen: shown.indexOf(slot) + 1});
+    } else if (p === '/api/wall/wake' && req.method === 'POST') {
+      // Wake the screen from the remote, as moving the mouse would (caffeinate -u reports user
+      // activity), for a TV that lost the picture while the display slept.
+      if (TESTING || process.platform !== 'darwin') return send(res, 200, {ok: true}), true;
+      execFile('/usr/bin/caffeinate', ['-u', '-t', '5'], () => {});
+      keepAwake(state.mode !== 'off');
+      send(res, 200, {ok: true, keptAwake: keepingAwake()});
     } else if (p === '/api/wall/zoom' && req.method === 'POST') {
       // ⌘0 for the wall: the Sound helper resets Chrome's zoom on the game windows. Chrome
       // keeps zoom per site, so this fixes every window of that site.

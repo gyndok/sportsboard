@@ -719,3 +719,10 @@ test('Go to live on YouTube TV: its player\'s own jump, else Forward to live, ne
   assert.deepEqual(diag.api, ['getVideoData', 'getProgressState', 'seekToLiveHead']);
   assert.deepEqual(diag.labels, ['Forward to live (SHIFT+n)']); assert.equal(diag.progress.seekableEnd, 40600);
 });
+
+test('Wake the screen: a home-network POST only, harmless under tests', () => withServer(async base => {
+  assert.equal((await fetch(base + '/api/wall/wake', {method: 'POST', headers: {Origin: 'http://evil.example'}})).status, 403);
+  const r = await fetch(base + '/api/wall/wake', {method: 'POST'});
+  assert.equal(r.status, 200); assert.equal((await r.json()).ok, true);
+  assert.equal(typeof (await (await fetch(base + '/api/wall')).json()).keptAwake, 'boolean');
+}));

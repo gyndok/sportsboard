@@ -30,7 +30,7 @@ Do these in order, and confirm each one before moving on. They match section 4 o
 4. **Chrome Settings › Appearance › Mode › Dark** (dark window title bars).
 5. **System Settings › Control Center › Automatically hide and show the menu bar › Always.**
 6. **Sign in once to each streaming service in Chrome** (YouTube TV, Peacock, Prime Video…). Sportsboard uses their own subscriptions.
-7. **Keep the Mac awake:** System Settings › Energy › Prevent automatic sleeping when the display is off; Lock Screen › Turn display off when inactive › Never (or a long time). A sleeping Mac looks like "no signal" to the TV.
+7. **Keep the Mac awake:** System Settings › Energy › Prevent automatic sleeping when the display is off; Lock Screen › Turn display off when inactive › Never (or a long time). A sleeping Mac looks like "no signal" to the TV. (While the wall is on, Sportsboard also holds the Mac and display awake with `caffeinate`; these settings cover the times it's off or not running.)
 8. **Optional, for Calm:** System Settings › Wallpaper, pick a few Aerial videos and let them download.
 9. **More than one screen** (a TV plus a monitor): on the remote, pick the TV under **TV screen**.
 

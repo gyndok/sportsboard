@@ -204,6 +204,12 @@ $('#zoom-reset').addEventListener('click', async () => {
     toolsSay(r.ok ? 'Zoom reset · every game is back to normal size.' : d.error || 'That didn’t work.');
   } catch { toolsSay('The Mini didn’t respond.'); }
 });
+$('#wake').addEventListener('click', async () => {
+  try {
+    const r = await fetch('/api/wall/wake', {method: 'POST'});
+    toolsSay(r.ok ? 'Woke the Mini’s screen. If the TV still says no signal, switch the TV to another input and back, or turn it off and on.' : 'That didn’t work.');
+  } catch { toolsSay('The Mini didn’t respond. It may be fully asleep: press a key on its keyboard or its power button briefly.'); }
+});
 $('#restart').addEventListener('click', async () => {
   if (!confirm('Update and restart Sportsboard? It takes about a minute, and the games on the TV stay up.')) return;
   const was = wall?.started;
