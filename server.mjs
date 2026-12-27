@@ -3,6 +3,7 @@ import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {initWall, handleWall, localWrite} from './wall.mjs';
 import {handleHouston} from './houston.mjs';
+import {handleAlexa, fromInternet, isAlexaPath} from './alexa.mjs';
 import {marketsFor, POLY_LEAGUES} from './poly.mjs';
 const PORT=Number(process.env.PORT || 8787);
 export const leagues = {NFL:'football/nfl',MLB:'baseball/mlb',NCAAF:'football/college-football',NHL:'hockey/nhl',NBA:'basketball/nba'};
@@ -92,6 +93,11 @@ export function createServer(){return http.createServer((req,res)=>{handle(req,r
 async function handle(req,res){
   let url;try{url=new URL(req.url,'http://localhost');}catch{res.writeHead(400);return res.end('Bad request');}
   res.setHeader('X-Content-Type-Options','nosniff');
+  // Tailscale Funnel puts /alexa (and only that) on the internet for the Alexa skill. Its
+  // requests reach this server from 127.0.0.1, so they'd pass the home-network checks: anything
+  // that came from the internet gets only /alexa, which answers Amazon-signed requests alone.
+  if(fromInternet(req)&&!isAlexaPath(url.pathname)){res.writeHead(403,{'Content-Type':'text/plain'});return res.end('Forbidden');}
+  if(await handleAlexa(req,res,url,{port:req.socket.localPort||PORT,games:todaysEvents}))return;
   if(url.pathname==='/api/game'){
     res.setHeader('Content-Type','application/json');res.setHeader('Cache-Control','no-store');
     const league=url.searchParams.get('league'),id=url.searchParams.get('id');

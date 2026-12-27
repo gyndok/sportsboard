@@ -45,7 +45,7 @@ const num = v => (typeof v === 'number' && Number.isFinite(v)) ? v : null;
 // when they change, so a key works without a restart. The remote's Keys box writes the
 // ~/.config/sportsboard files. Never logged or sent to the browser: the remote only learns
 // which keys are set.
-export const KEY_NAMES = {MASSIVE_API_KEY: 'Massive API key (Markets)', PUSH_TOKEN: 'Calendar push token', NWS_CONTACT: 'Weather contact email', TESLEMETRY_TOKEN: 'Teslemetry token (Tesla)'};
+export const KEY_NAMES = {MASSIVE_API_KEY: 'Massive API key (Markets)', PUSH_TOKEN: 'Calendar push token', NWS_CONTACT: 'Weather contact email', TESLEMETRY_TOKEN: 'Teslemetry token (Tesla)', ALEXA_SKILL_ID: 'Alexa skill ID'};
 let envCache = {mtime: 0, vars: {}};
 export function parseEnv(text) {
   const out = {};
@@ -69,7 +69,7 @@ async function secretFile(name) {
     return value;
   } catch { secretFiles.delete(name); return ''; }
 }
-async function secret(name) {
+export async function secret(name) {
   if (process.env[name]) return process.env[name];
   const fromFile = await secretFile(name);
   if (fromFile) return fromFile;

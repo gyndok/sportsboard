@@ -292,10 +292,20 @@ $('#keys').addEventListener('submit', async e => {
     const r = await fetch('/api/houston/keys', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
     const d = await r.json(); if (!r.ok) throw Error(d.error);
     e.target.reset();
-    $('#keys-status').textContent = `Saved on the Mini. The Houston view uses ${d.saved.length > 1 ? 'them' : 'it'} within a minute.`;
-    loadKeys();
+    $('#keys-status').textContent = `Saved on the Mini. ${d.saved.length > 1 ? 'They\'re' : 'It\'s'} used within a minute.`;
+    loadKeys(); loadAlexa();
   } catch (err) { $('#keys-status').textContent = err.message || 'The Mini didn’t respond.'; }
 });
+// Alexa: is the skill ID saved, and what Alexa last asked for.
+async function loadAlexa() {
+  try {
+    const d = await (await fetch('/api/alexa/status', {cache: 'no-store'})).json();
+    const when = t => new Date(t).toLocaleString([], {weekday: 'short', hour: 'numeric', minute: '2-digit'});
+    $('#alexa-status').textContent = !d.skillId ? 'Not set up yet: save the Alexa skill ID above once you\'ve made the skill.'
+      : d.lastHeard ? `Last heard from Alexa ${when(d.lastHeard.at)}: “${d.lastHeard.said}”` : 'Skill ID saved ✓ · nothing heard from Alexa yet.';
+  } catch { $('#alexa-status').textContent = ''; }
+}
+loadAlexa(); setInterval(loadAlexa, 60000);
 // Trane Home: the password goes to the Mini once, which signs in and keeps only the session.
 async function trane(body, done) {
   try {

@@ -51,7 +51,7 @@ Don't use `macos/build.sh` (the old standalone Mac app) to install. It predates 
 
 ## Their settings
 
-`wall-config.json` (channels, scenes, Calm rotation, odds chart, city) and `wall-state.json` (what's on the TV) live in the folder, each with a `.last-good` backup. The Houston view adds `holdings.json` (market tickers), `pushed.json` (pushed calendar and Tesla data) and `houston-cache.json`, all gitignored: never commit them. Its keys (`MASSIVE_API_KEY`, `PUSH_TOKEN`, `TESLEMETRY_TOKEN`, `NWS_CONTACT`) live outside the folder, one file per key in `~/.config/sportsboard` (`push-token`, …), set from the remote's Houston view keys box; `.env` in the folder still works as a fallback. The AC card's Trane Home sign-in keeps only Trane's session in `~/.config/sportsboard/trane-session`, never the password. Never print or commit a key. Prefer changing settings through the remote's API (`/api/wall*` in `wall.mjs`) over editing the files, since the running server rewrites them.
+`wall-config.json` (channels, scenes, Calm rotation, odds chart, city) and `wall-state.json` (what's on the TV) live in the folder, each with a `.last-good` backup. The Houston view adds `holdings.json` (market tickers), `pushed.json` (pushed calendar and Tesla data) and `houston-cache.json`, all gitignored: never commit them. Its keys (`MASSIVE_API_KEY`, `PUSH_TOKEN`, `TESLEMETRY_TOKEN`, `NWS_CONTACT`) live outside the folder, one file per key in `~/.config/sportsboard` (`push-token`, …), set from the remote's Houston view keys box; `.env` in the folder still works as a fallback. The Alexa skill's ID (`ALEXA_SKILL_ID`) is saved the same way. The AC card's Trane Home sign-in keeps only Trane's session in `~/.config/sportsboard/trane-session`, never the password. Never print or commit a key. Prefer changing settings through the remote's API (`/api/wall*` in `wall.mjs`) over editing the files, since the running server rewrites them.
 
 ## Working on the code
 
@@ -60,6 +60,7 @@ Don't use `macos/build.sh` (the old standalone Mac app) to install. It predates 
 | `server.mjs` | HTTP server, ESPN scores (`/api/scores`), game details, Polymarket prices (`/api/market`), static files |
 | `wall.mjs` | The TV wall: Chrome windows over `osascript` (JXA), the remote's API, Calm (scenes, sunrise and sunset), the odds chart drawn into game pages, playback, the Sound helper's plan, update and restart |
 | `poly.mjs` | Matching games to Polymarket markets |
+| `alexa.mjs` | The private Alexa skill's endpoint (`POST /alexa`, reached through Tailscale Funnel on that path only): Amazon signature and skill-ID checks, voice commands through the wall API, the skill model; `server.mjs` refuses every other request from the internet |
 | `houston.mjs` | The Houston view's data (weather, Massive market data, Houston teams, GK Daily, Teslemetry, Trane Home AC, pushed calendar), the push endpoint with its token, and the remote's arrow pad; the page is `public/houston.html` |
 | `public/` | Board (`index.html`, `app.js`, `style.css`, `details.js`), remote (`remote.html`, `remote.js`, `wall.css`), Calm, scores panel, shared `feed.js`, `watch.js` |
 | `chrome-extension/` | The Sportsboard Sound helper (MV3): tab muting and zoom reset |
@@ -70,6 +71,6 @@ Don't use `macos/build.sh` (the old standalone Mac app) to install. It predates 
 - **Preview:** `PORT=8799 node server.mjs`, then http://localhost:8799 and http://localhost:8799/remote. Outside tests it reads and writes `wall-config.json` in the folder, and window control only works on macOS.
 - **Keep it dependency-free:** Node built-ins only, plain browser scripts, no frameworks or bundlers.
 - **The board's look is settled.** Don't restyle the scoreboard unless asked.
-- **Changes from the network:** every POST must pass the private-IP and same-origin check in `handleWall`; keep new routes behind it.
+- **Changes from the network:** every POST must pass the private-IP and same-origin check in `handleWall`; keep new routes behind it. The only route meant for the internet is `/alexa` (via Tailscale Funnel), which must keep verifying Amazon's signature and the skill ID; never Funnel anything else.
 - **Sound helper changes:** bump `chrome-extension/manifest.json`'s version and say in the docs that people must click ⟳.
 - **Docs:** user-facing changes go in `USER_MANUAL.md` (plain language, what to tap) and `README.md` (how it works).
