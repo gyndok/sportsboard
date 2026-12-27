@@ -104,7 +104,8 @@ const speakable = s => String(s || '').replace(/\+/g, ' plus').replace(/&/g, ' a
 export function channelWords(c) {
   const main = speakable(c.name) || speakable(c.id);
   const inside = [...String(c.name || '').matchAll(/\(([^)]*)\)/g)].map(m => speakable(m[1]));
-  const syn = [...new Set([...inside, ...(c.aliases || []).map(speakable)].filter(w => w && w.toLowerCase() !== main.toLowerCase()))];
+  const seen = new Set([main.toLowerCase()]), syn = [];
+  for (const w of [...inside, ...(c.aliases || []).map(speakable)]) if (w && !seen.has(w.toLowerCase())) { seen.add(w.toLowerCase()); syn.push(w); } // "GOLF" and "Golf" are one word to Alexa
   return {main, syn};
 }
 const norm = s => speakable(s).toLowerCase().replace(/^the /, '');
@@ -112,7 +113,15 @@ const norm = s => speakable(s).toLowerCase().replace(/^the /, '');
 // The interaction model to paste into the Alexa developer console (Build › JSON Editor).
 export function skillModel(channels = []) {
   const slotType = (name, entries) => ({name, values: entries.map(([id, words]) => ({id, name: {value: words[0], synonyms: words.slice(1)}}))});
-  const chan = channels.filter(c => c && c.id && c.name).map(c => { const w = channelWords(c); return [c.id, [w.main, ...w.syn]]; });
+  // Each word belongs to one channel only: a word an earlier channel already uses is left out.
+  const used = new Set(), chan = [];
+  for (const c of channels.filter(c => c && c.id && c.name)) {
+    const w = channelWords(c);
+    if (used.has(w.main.toLowerCase())) continue;
+    const words = [w.main, ...w.syn.filter(x => !used.has(x.toLowerCase()))];
+    words.forEach(x => used.add(x.toLowerCase()));
+    chan.push([c.id, words]);
+  }
   const model = {interactionModel: {languageModel: {
     invocationName: 'sports board',
     intents: [
