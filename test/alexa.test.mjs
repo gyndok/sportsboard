@@ -107,6 +107,9 @@ test('Alexa: voice commands change the wall through its own API', () => withServ
 test('Alexa: the skill model lists the saved channels in words Alexa accepts', () => withServer(async base => {
   assert.deepEqual(channelWords({id: 'cbs', name: 'CBS (KHOU 11)'}), {main: 'CBS', syn: ['KHOU 11']});
   assert.deepEqual(channelWords({id: 'espnplus', name: 'ESPN+', aliases: ['ESPN Plus', 'E S P N plus']}), {main: 'ESPN plus', syn: ['E S P N plus']});
+  assert.deepEqual(channelWords({id: 'golf', name: 'Golf Channel', aliases: ['GOLF', 'Golf']}).syn, ['GOLF'], 'one spelling per word');
+  const dup = skillModel([{id: 'a', name: 'FOX 26', aliases: ['FOX']}, {id: 'b', name: 'FOX Sports 1', aliases: ['FOX', 'FS1']}]).interactionModel.languageModel.types.find(t => t.name === 'CHANNEL').values;
+  assert.deepEqual(dup.map(v => v.name.synonyms), [['FOX'], ['FS1']], 'a word belongs to one channel');
   const m = skillModel([{id: 'cbs', name: 'CBS (KHOU 11)', aliases: ['CBS']}, {id: 'fs1', name: 'FS1', aliases: ['Fox Sports 1']}]).interactionModel.languageModel;
   assert.equal(m.invocationName, 'sports board');
   const chan = m.types.find(t => t.name === 'CHANNEL').values;
