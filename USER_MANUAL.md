@@ -20,9 +20,10 @@ Everything runs on your own Mac. There are no accounts or sign-ups, and nothing 
 7. [Reading the scoreboard](#7-reading-the-scoreboard)
 8. [Calm](#8-calm)
 9. [Houston view](#9-houston-view)
-10. [Updates](#10-updates)
-11. [Troubleshooting](#11-troubleshooting)
-12. [Uninstalling](#12-uninstalling)
+10. [Alexa](#10-alexa)
+11. [Updates](#11-updates)
+12. [Troubleshooting](#12-troubleshooting)
+13. [Uninstalling](#13-uninstalling)
 
 ---
 
@@ -369,7 +370,52 @@ Four small files in the `sportsboard` folder hold your own details. They stay on
 
 ---
 
-## 10. Updates
+## 10. Alexa
+
+Talk to the wall through any Echo on your Amazon account: **"Alexa, tell Sports Board to switch to game day."** It's your own private Alexa skill. It stays "in development" and is never published, so only your devices can use it.
+
+### What you can say
+
+Start with **"Alexa, tell Sports Board to…"** (or "Alexa, ask Sports Board…"):
+
+| Say | Does |
+|---|---|
+| "…switch to game day" · "…the Houston view" · "…calm" · "…the scoreboard" | Changes the mode |
+| "…turn off" | Turns the wall off |
+| "…put ESPN on screen two" · "…put on CBS" | A saved channel on a screen (without a screen: the one with the sound) |
+| "…give screen one the sound" | Moves the sound |
+| "…pause" · "…play" · "…rewind" · "…skip ahead" · "…go to live" · "…captions" | Playback, on the screen with the sound, or add "on screen two" |
+| "…turn on the odds" · "…hide the odds" | The win-chance chart |
+| "…what's the Rockets score" · "…what games are on" | Alexa answers out loud |
+| "…what's on the TV" | What each screen is showing |
+| "…wake the screen" | For a TV that says "no signal" |
+
+**Shorter:** in the Alexa app, make a Routine whose "When this happens" is a voice phrase such as **"Alexa, game day"** and whose action is **Customized** → `tell sports board to switch to game day`.
+
+Channel names come from **My channels** on the remote. After you save a new channel, download the skill model again (step 2) so Alexa knows its name.
+
+### Setting it up (once, about 15 minutes)
+
+You need a free Amazon developer account (sign in at https://developer.amazon.com/alexa/console/ask with the **same Amazon account as your Echos**) and Tailscale on the Mini.
+
+1. **Create the skill.** In the Alexa developer console click **Create Skill**. Name: **Sports Board**. Language: **English (US)**. Experience: **Other**. Model: **Custom**. Hosting: **Provision your own**. Template: **Start from scratch**. Click through to **Create skill**.
+2. **Give it Sportsboard's words.** On the remote, under **Alexa**, tap **Download the Alexa skill model** (or open `http://mini-home:8788/api/alexa/model` on a computer on your Tailscale). In the console: **Build › Interaction Model › JSON Editor**, drag the downloaded file in (or paste its text), then **Save** and **Build skill**.
+3. **Open one door for Alexa.** On the Mini, open **Terminal** and run:
+
+   ```
+   tailscale funnel --bg --set-path /alexa http://127.0.0.1:8788/alexa
+   ```
+
+   (If `tailscale` isn't found, use `/Applications/Tailscale.app/Contents/MacOS/Tailscale` in its place.) The first time, it shows a link to turn on Funnel for your Tailscale account: open it and approve. It then prints an address like `https://mini-home.<your-tailnet>.ts.net/alexa`. Only that one path is public, and Sportsboard answers it only for requests Amazon signed for your skill. Anything else that comes in from the internet is refused.
+4. **Point the skill at it.** In the console: **Build › Endpoint › HTTPS**. In **Default Region**, paste the address from step 3 (ending in `/alexa`) and choose **My development endpoint has a certificate from a trusted certificate authority**. Click **Save**.
+5. **Tell Sportsboard which skill is yours.** In the console's skill list, click **Copy Skill ID** under Sports Board (it starts `amzn1.ask.skill.`). On the remote, paste it into **Alexa skill ID** in the keys box and tap **Save keys**. Until then Sportsboard ignores every request.
+6. **Try it.** In the console's **Test** tab, set **Skill testing is enabled in** to **Development**, then type `tell sports board to switch to game day`. The TV should change, and the remote's **Alexa** line shows what it heard. Then try an Echo.
+
+**To turn it off:** on the Mini, `tailscale funnel --https=443 --set-path=/alexa off` closes the door. Alexa then can't reach the wall until you run step 3 again.
+
+---
+
+## 11. Updates
 
 - **Installed with git (Option A):** each time Sportsboard starts, it checks GitHub for a new version, at most once an hour. It installs the update only if the update's built-in tests pass on your Mac; otherwise it stays on the version you have.
 - **To update right now:** tap **⟳ Update & restart** under **Fix-its** on the remote, or double-click **`Restart Sportsboard.command`** on the Mac. Both update and restart Sportsboard.
@@ -380,7 +426,7 @@ Your settings live in `wall-config.json` (channels, scenes, schedule) and `wall-
 
 ---
 
-## 11. Troubleshooting
+## 12. Troubleshooting
 
 | Problem | Fix |
 |---|---|
@@ -394,6 +440,7 @@ Your settings live in `wall-config.json` (channels, scenes, schedule) and `wall-
 | Calm says no Aerials are downloaded | Download some in **System Settings › Wallpaper** (Aerial section). |
 | No WIN% column, or no odds chart on a game | Polymarket has no market for those games, or its prices are briefly unavailable (they come back on their own). On the remote, **Odds on screen** says what each screen matched. A screen showing a channel rather than one game (RedZone, a studio show) gets no chart. |
 | Scores are missing or say a feed is unavailable | ESPN's feed is down or slow. Sportsboard keeps the last scores and retries every 30 seconds. |
+| Alexa says "Sports Board isn't responding" or that there was a problem | Check the remote's **Alexa** line: if it never heard anything, run step 3 of [section 10](#10-alexa) again on the Mini (`tailscale funnel status` shows whether it's on) and check the endpoint address in the console ends in `/alexa`. "Doesn't know this skill yet" means the skill ID isn't saved (step 5). |
 | The TV goes to "no signal" | The Mac or its screen went to sleep. While the wall is on (any mode but Off), Sportsboard keeps the Mac and its screen awake by itself; also do [section 4](#4-one-time-mac-setup-for-the-tv), step 8. To get the picture back: on the remote, **Fix-its › ☀ Wake the screen**. If the TV still says no signal, switch the TV to another input and back (some Samsung TVs only look again then). On a Samsung, it also helps to turn on **Input Signal Plus** for that HDMI port (Settings › Connection › External Device Manager) and, if the TV keeps switching inputs or turning off, turn off **Anynet+ (HDMI-CEC)** there. If the remote doesn't load either, the Mac itself is asleep: press a key on its keyboard or tap its power button. |
 | The games are on the wrong screen | Pick the right one under **TV screen** on the remote. If the remote says the screen you picked isn't connected, plug it in (or pick another); meanwhile the wall uses the main screen. |
 | A game looks zoomed in, or its odds chart is huge | Tap **⌘0 Reset zoom on the games** under **Fix-its**. If the remote says to update the Sound helper, click **⟳** on its card in `chrome://extensions` first. |
@@ -404,7 +451,7 @@ Your settings live in `wall-config.json` (channels, scenes, schedule) and `wall-
 
 ---
 
-## 12. Uninstalling
+## 13. Uninstalling
 
 1. On the remote, choose **Off**. This closes the TV windows and restores your Dock and menu bar.
 2. Turn off autostart. In Terminal:

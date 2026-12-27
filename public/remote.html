@@ -113,6 +113,7 @@
       <label>Calendar push token <small data-key-state="PUSH_TOKEN"></small><input type="password" name="PUSH_TOKEN" placeholder="Paste the token your assistant sends"></label>
       <label>Teslemetry token (Tesla) <small data-key-state="TESLEMETRY_TOKEN"></small><input type="password" name="TESLEMETRY_TOKEN" placeholder="Paste the token from teslemetry.com"></label>
       <label>Weather contact email <small data-key-state="NWS_CONTACT"></small><input type="email" name="NWS_CONTACT" placeholder="you@example.com"></label>
+      <label>Alexa skill ID <small data-key-state="ALEXA_SKILL_ID"></small><input type="text" name="ALEXA_SKILL_ID" autocapitalize="off" spellcheck="false" placeholder="amzn1.ask.skill.… (Copy Skill ID in the Alexa console)"></label>
       <button>Save keys</button>
     </form>
     <p class="hint" id="keys-status" role="status">Saved only on the Mini, in ~/.config/sportsboard (one file per key, readable only by your account, away from the code). They're never shown again or sent anywhere else. Leave a box empty to keep what's saved.</p>
@@ -122,6 +123,9 @@
       <div class="pair"><button>Sign in to Trane Home</button><button type="button" id="trane-out" hidden>Sign out</button></div>
     </form>
     <p class="hint" id="trane-status" role="status">The Mini signs in once and keeps only Trane's session (in ~/.config/sportsboard), never your password. The AC card only reads the thermostat; it never changes it.</p>
+    <h2>Alexa</h2>
+    <p class="hint" id="alexa-status" role="status">Checking…</p>
+    <p class="hint"><a id="alexa-model" href="/api/alexa/model" download="sportsboard-alexa-model.json">Download the Alexa skill model</a>: paste it into the Alexa developer console (Build › Interaction Model › JSON Editor). It lists your saved channels, so download it again after you add one. The manual's Alexa section has every step.</p>
     <p class="hint" id="tools-status" role="status">Reset zoom puts every game back to normal size, like ⌘0 on the Mini. Update &amp; restart does what Restart Sportsboard.command does; the TV keeps its games. Wake the screen is for a TV that says "no signal": it wakes the Mini's display, like moving its mouse. While the wall is on, Sportsboard keeps the Mini and its screen from sleeping.</p>
   </section>
 </main>
